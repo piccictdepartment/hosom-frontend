@@ -433,7 +433,7 @@ function AddUserModal({
               }
             >
               <option value="Active">Active</option>
-              <option value="Locked">Locked</option>
+              {/* <option value="Locked">Locked</option> */}
               <option value="Inactive">Inactive</option>
             </select>
           </label>
@@ -763,7 +763,7 @@ function EditUserModal({
               disabled={isSelf}
             >
               <option value="Active">Active</option>
-              <option value="Locked">Locked</option>
+              {/* <option value="Locked">Locked</option> */}
               <option value="Inactive">Inactive</option>
             </select>
           </label>
@@ -886,11 +886,19 @@ function DeleteUserModal({
   return (
     <ModalDialog label={`Delete ${targetUser.fullName}`} onClose={onClose} compact>
       <p className="sau-dialog-kicker">CONFIRM DELETION · {targetUser.accountCode}</p>
-      <h2>Delete user?</h2>
-      <p className="sau-dialog-lead">
-        This will remove <strong>{targetUser.fullName}</strong> ({targetUser.email}) from the user
-        directory. This action cannot be undone.
-      </p>
+      <h2>Permanently delete user?</h2>
+
+<p className="sau-dialog-lead">
+  You are about to permanently delete{' '}
+  <strong>{targetUser.fullName}</strong> ({targetUser.email}).
+  This action cannot be undone.
+</p>
+
+<p className="sau-dialog-lead">
+  If this account is linked to student, course, assignment or other academic
+  records, the backend may prevent permanent deletion. If that happens,
+  deactivate the account instead.
+</p>
 
       {error && (
         <div className="sau-dialog-alert" role="alert">
@@ -1016,8 +1024,33 @@ export function SystemAdminUsers() {
 
   function handleUserUpdated(updated: DirectoryUser) {
     setUsers((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  }
+  } async function handleUserStatusChange(targetUser: DirectoryUser) {
+  const nextStatus: 'Active' | 'Inactive' =
+    targetUser.status === 'Active' ? 'Inactive' : 'Active';
 
+  try {
+    const updated = await updateAdminUser(targetUser.id, {
+      status: nextStatus,
+    });
+
+    handleUserUpdated(updated);
+
+    setToast({
+      message:
+        nextStatus === 'Active'
+          ? `${targetUser.fullName}'s account has been activated.`
+          : `${targetUser.fullName}'s account has been deactivated.`,
+    });
+  } catch (err) {
+    setToast({
+      message:
+        err instanceof ApiClientError
+          ? err.message
+          : `Could not ${nextStatus === 'Active' ? 'activate' : 'deactivate'} this account.`,
+      isError: true,
+    });
+  }
+}
   function handleUserDeleted(deletedId: string) {
     const removed = users.find((item) => item.id === deletedId);
     setUsers((prev) => prev.filter((item) => item.id !== deletedId));
@@ -1148,7 +1181,7 @@ export function SystemAdminUsers() {
             >
               <option value="All">All statuses</option>
               <option value="Active">Active</option>
-              <option value="Locked">Locked</option>
+              {/* <option value="Locked">Locked</option> */}
               <option value="Inactive">Inactive</option>
             </select>
           </div>
@@ -1195,34 +1228,56 @@ export function SystemAdminUsers() {
                       </td>
                       <td>
                         <div className="sau-row-actions">
-                          <button
-                            type="button"
-                            className="sau-action-link sau-action-view"
-                            onClick={() => setViewingId(item.id)}
-                          >
-                            View
-                          </button>
-                          <button
-                            type="button"
-                            className="sau-action-link"
-                            onClick={() => setEditingId(item.id)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="sau-action-link sau-action-delete"
-                            disabled={isSelf}
-                            title={
-                              isSelf
-                                ? 'You cannot delete your own active session account'
-                                : undefined
-                            }
-                            onClick={() => setDeletingId(item.id)}
-                          >
-                            Delete
-                          </button>
-                        </div>
+  {/* View user details */}
+  <button
+    type="button"
+    className="sau-action-link sau-action-view"
+    onClick={() => setViewingId(item.id)}
+  >
+    View
+  </button>
+
+  {/* Edit user details */}
+  <button
+    type="button"
+    className="sau-action-link"
+    onClick={() => setEditingId(item.id)}
+  >
+    Edit
+  </button>
+
+  {/* Activate or deactivate account */}
+  {!isSelf && (
+    <button
+      type="button"
+      className="sau-action-link"
+      onClick={() => void handleUserStatusChange(item)}
+      disabled={loading}
+      title={
+        item.status === 'Active'
+          ? 'Deactivate this account'
+          : 'Activate this account'
+      }
+    >
+      {item.status === 'Active' ? 'Deactivate' : 'Activate'}
+    </button>
+  )}
+
+  {/* Permanently delete user */}
+  <button
+    type="button"
+    className="sau-action-link sau-action-delete"
+    disabled={isSelf}
+    title={
+      isSelf
+        ? 'You cannot delete your own active session account'
+        : 'Permanently delete this user'
+    }
+    onClick={() => setDeletingId(item.id)}
+  >
+    Delete
+  </button>
+</div>
                       </td>
                     </tr>
                   );

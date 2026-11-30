@@ -179,7 +179,18 @@ export async function fetchAdminUsers(params: FetchAdminUsersParams = {}): Promi
 }> {
   const searchParams = new URLSearchParams();
   if (params.search?.trim()) searchParams.set('search', params.search.trim());
-  if (params.status && params.status !== 'All') searchParams.set('status', params.status.toUpperCase());
+
+  if (
+  params.status &&
+  params.status !== 'All' &&
+  params.status !== 'Locked'
+) {
+  searchParams.set(
+    'status',
+    params.status.toUpperCase(),
+  );
+}
+
   if (params.role && params.role !== 'All') searchParams.set('role', params.role);
   if (params.page) searchParams.set('page', String(params.page));
   if (params.limit) searchParams.set('limit', String(params.limit));
@@ -205,83 +216,82 @@ export async function fetchAdminUserById(userId: string): Promise<DirectoryUser>
   return mapBackendUserToDirectoryUser(dto);
 }
 
-export async function createAdminUser(input: CreateAdminUserInput): Promise<DirectoryUser> {
-  const department = input.department?.trim() || ROLE_DIRECTORY_META[input.role].defaultDepartment;
-  const { data } = await apiRequest<BackendUserDto | { user: BackendUserDto }>(
-    ADMIN_USERS_ENDPOINTS.create,
-    {
-      method: 'POST',
-      body: {
-        firstName: input.firstName.trim(),
-        middleName: input.middleName?.trim() || null,
-        surname: input.surname.trim(),
-        email: input.email.trim().toLowerCase(),
-        phone: input.phone?.trim() || null,
-        accountCode: input.accountCode?.trim() || undefined,
-        role: input.role,
-        department,
-        status: input.status.toUpperCase(),
-        isActive: input.status === 'Active',
-        isLocked: input.status === 'Locked',
-        ...(input.password ? { password: input.password } : {}),
-      },
+
+export async function createAdminUser(
+  input: CreateAdminUserInput,
+): Promise<DirectoryUser> {
+  const { data } = await apiRequest<
+    BackendUserDto | { user: BackendUserDto }
+  >(ADMIN_USERS_ENDPOINTS.create, {
+    method: 'POST',
+    body: {
+      firstName: input.firstName.trim(),
+      middleName: input.middleName?.trim() || null,
+      surname: input.surname.trim(),
+      email: input.email.trim().toLowerCase(),
+      phone: input.phone?.trim() || null,
+      role: input.role,
+      ...(input.password ? { password: input.password } : {}),
     },
-  );
+  });
 
   const dto = 'user' in data ? data.user : data;
+
   return mapBackendUserToDirectoryUser(dto);
 }
+
 
 export async function updateAdminUser(
   userId: string,
   input: UpdateAdminUserInput,
 ): Promise<DirectoryUser> {
-  const department = input.department?.trim() || ROLE_DIRECTORY_META[input.role].defaultDepartment;
-  const { data } = await apiRequest<BackendUserDto | { user: BackendUserDto }>(
-    ADMIN_USERS_ENDPOINTS.update(userId),
-    {
-      method: 'PATCH',
-      body: {
-        firstName: input.firstName.trim(),
-        middleName: input.middleName?.trim() || null,
-        surname: input.surname.trim(),
-        email: input.email.trim().toLowerCase(),
-        phone: input.phone?.trim() || null,
-        accountCode: input.accountCode?.trim() || undefined,
-        role: input.role,
-        department,
-        status: input.status.toUpperCase(),
-        isActive: input.status === 'Active',
-        isLocked: input.status === 'Locked',
-      },
+  const { data } = await apiRequest<
+    BackendUserDto | { user: BackendUserDto }
+  >(ADMIN_USERS_ENDPOINTS.update(userId), {
+    method: 'PATCH',
+    body: {
+      firstName: input.firstName.trim(),
+      middleName: input.middleName?.trim() || null,
+      surname: input.surname.trim(),
+      email: input.email.trim().toLowerCase(),
+      phone: input.phone?.trim() || null,
+      role: input.role,
+      isActive: input.status === 'Active',
     },
-  );
+  });
 
   const dto = 'user' in data ? data.user : data;
+
   return mapBackendUserToDirectoryUser(dto);
 }
+
+
 
 export async function updateAdminUserStatus(
   userId: string,
   status: AccountStatus,
-  reason?: string,
+  _reason?: string,
 ): Promise<DirectoryUser> {
-  const { data } = await apiRequest<BackendUserDto | { user: BackendUserDto }>(
-    ADMIN_USERS_ENDPOINTS.updateStatus(userId),
-    {
-      method: 'PATCH',
-      body: {
-        status: status.toUpperCase(),
-        isActive: status === 'Active',
-        isLocked: status === 'Locked',
-        reason: reason?.trim() || undefined,
-      },
+  if (status === 'Locked') {
+    throw new Error(
+      'Locked accounts are not supported by the current backend.'
+    );
+  }
+
+  const { data } = await apiRequest<
+    BackendUserDto | { user: BackendUserDto }
+  >(ADMIN_USERS_ENDPOINTS.update(userId), {
+    method: 'PATCH',
+    body: {
+      isActive: status === 'Active',
     },
-  );
+  });
 
   const dto = 'user' in data ? data.user : data;
+
   return mapBackendUserToDirectoryUser(dto);
 }
+
 
 export async function resetAdminUserPassword(
   userId: string,
