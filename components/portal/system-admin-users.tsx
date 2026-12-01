@@ -33,25 +33,32 @@ function StatusBadge({ status }: { status: AccountStatus }) {
       : status === 'Locked'
         ? 'sau-status-locked'
         : 'sau-status-inactive';
+
   return <span className={`sau-status-badge ${variant}`}>{status}</span>;
 }
 
 function generateTemporaryPassword(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$';
   let result = 'Hosom!';
+
   for (let i = 0; i < 8; i += 1) {
     result += chars[Math.floor(Math.random() * chars.length)];
   }
+
   return result;
 }
 
 function nextDemoAccountCode(users: DirectoryUser[]): string {
   const maxNumber = users.reduce((max, item) => {
     const match = /^USR-(\d+)$/i.exec(item.accountCode);
+
     if (!match) return max;
+
     const value = Number(match[1]);
+
     return Number.isFinite(value) && value > max ? value : max;
   }, 0);
+
   return `USR-${String(maxNumber + 1).padStart(3, '0')}`;
 }
 
@@ -71,17 +78,25 @@ function ModalDialog({
   useEffect(() => {
     const previouslyFocused = document.activeElement;
     const previousOverflow = document.body.style.overflow;
+
     document.body.style.overflow = 'hidden';
     dialogRef.current?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        onClose();
+      }
     }
+
     document.addEventListener('keydown', handleKeyDown);
+
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
-      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+
+      if (previouslyFocused instanceof HTMLElement) {
+        previouslyFocused.focus();
+      }
     };
   }, [onClose]);
 
@@ -91,7 +106,9 @@ function ModalDialog({
     <div
       className="sau-overlay"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
       }}
     >
       <section
@@ -110,6 +127,7 @@ function ModalDialog({
         >
           ×
         </button>
+
         {children}
       </section>
     </div>,
@@ -131,9 +149,16 @@ function ViewUserModal({
   onDelete: () => void;
 }) {
   return (
-    <ModalDialog label={`User details for ${targetUser.fullName}`} onClose={onClose}>
-      <p className="sau-dialog-kicker">USER DETAILS · {targetUser.accountCode}</p>
+    <ModalDialog
+      label={`User details for ${targetUser.fullName}`}
+      onClose={onClose}
+    >
+      <p className="sau-dialog-kicker">
+        USER DETAILS · {targetUser.accountCode}
+      </p>
+
       <h2>{targetUser.fullName}</h2>
+
       <div className="sau-manage-meta">
         <StatusBadge status={targetUser.status} />
         <span>{targetUser.roleLabel}</span>
@@ -146,40 +171,49 @@ function ViewUserModal({
           <dt>FirstName</dt>
           <dd>{targetUser.firstName}</dd>
         </div>
+
         <div>
           <dt>MiddleName</dt>
           <dd>{targetUser.middleName || '—'}</dd>
         </div>
+
         <div>
           <dt>Surname</dt>
           <dd>{targetUser.surname}</dd>
         </div>
+
         <div>
           <dt>Email</dt>
           <dd>{targetUser.email}</dd>
         </div>
+
         <div>
           <dt>Phone</dt>
           <dd>{targetUser.phone || '—'}</dd>
         </div>
+
         <div>
           <dt>Role</dt>
           <dd>{targetUser.roleLabel}</dd>
         </div>
+
         <div>
           <dt>Status</dt>
           <dd>
             <StatusBadge status={targetUser.status} />
           </dd>
         </div>
+
         <div>
           <dt>Account ID</dt>
           <dd>{targetUser.accountCode}</dd>
         </div>
+
         <div>
           <dt>Department</dt>
           <dd>{targetUser.department}</dd>
         </div>
+
         {targetUser.lastLoginAt && (
           <div>
             <dt>Last sign-in</dt>
@@ -194,21 +228,34 @@ function ViewUserModal({
           className="sau-btn-danger"
           disabled={isSelf}
           onClick={onDelete}
-          title={isSelf ? 'You cannot delete your own active session account' : undefined}
+          title={
+            isSelf
+              ? 'You cannot delete your own active session account'
+              : undefined
+          }
         >
           Delete user
         </button>
-        <button type="button" className="sau-btn-secondary" onClick={onClose}>
+
+        <button
+          type="button"
+          className="sau-btn-secondary"
+          onClick={onClose}
+        >
           Close
         </button>
-        <button type="button" className="sau-btn-primary" onClick={onEdit}>
+
+        <button
+          type="button"
+          className="sau-btn-primary"
+          onClick={onEdit}
+        >
           Edit user
         </button>
       </div>
     </ModalDialog>
   );
 }
-
 
 function AddUserModal({
   isLiveBackend,
@@ -543,7 +590,6 @@ function AddUserModal({
   );
 }
 
-
 function EditUserModal({
   targetUser,
   currentAdminId,
@@ -575,7 +621,10 @@ function EditUserModal({
   const [error, setError] = useState<string | null>(null);
   const [modalNotice, setModalNotice] = useState<string | null>(null);
 
-  const isSelf = Boolean(currentAdminId && currentAdminId === targetUser.id);
+  const isSelf = Boolean(
+    currentAdminId && currentAdminId === targetUser.id,
+  );
+
   const hasChanges =
     firstName.trim() !== targetUser.firstName ||
     middleName.trim() !== (targetUser.middleName ?? '') ||
@@ -586,7 +635,9 @@ function EditUserModal({
     status !== targetUser.status ||
     department.trim() !== targetUser.department;
 
-  async function handleSaveDetails(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveDetails(
+    event: FormEvent<HTMLFormElement>,
+  ) {
     event.preventDefault();
     setError(null);
     setModalNotice(null);
@@ -597,11 +648,14 @@ function EditUserModal({
     }
 
     if (isSelf && status !== 'Active') {
-      setError('You cannot lock or deactivate your own active administrator account.');
+      setError(
+        'You cannot lock or deactivate your own active administrator account.',
+      );
       return;
     }
 
     setSavingDetails(true);
+
     try {
       if (isLiveBackend) {
         const updated = await updateAdminUser(targetUser.id, {
@@ -615,11 +669,17 @@ function EditUserModal({
           department,
           status,
         });
+
         onUpdated(updated);
       } else {
-        const fullName = [firstName.trim(), middleName.trim(), surname.trim()]
+        const fullName = [
+          firstName.trim(),
+          middleName.trim(),
+          surname.trim(),
+        ]
           .filter(Boolean)
           .join(' ');
+
         onUpdated({
           ...targetUser,
           firstName: firstName.trim(),
@@ -630,15 +690,20 @@ function EditUserModal({
           phone: phone.trim() || null,
           role,
           roleLabel: ROLE_DIRECTORY_META[role].label,
-          department: department.trim() || ROLE_DIRECTORY_META[role].defaultDepartment,
+          department:
+            department.trim() ||
+            ROLE_DIRECTORY_META[role].defaultDepartment,
           status,
         });
       }
+
       setModalNotice('User details updated.');
       onStatusMessage(`Updated ${firstName.trim()} ${surname.trim()}.`);
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.message : 'Failed to update user details.',
+        err instanceof ApiClientError
+          ? err.message
+          : 'Failed to update user details.',
       );
     } finally {
       setSavingDetails(false);
@@ -648,37 +713,60 @@ function EditUserModal({
   async function handleResetPassword() {
     setError(null);
     setModalNotice(null);
+
     if (tempPassword && tempPassword.length < 8) {
       setError('Temporary password must be at least 8 characters.');
       return;
     }
 
     setResettingPassword(true);
+
     try {
       if (isLiveBackend) {
-        const res = await resetAdminUserPassword(targetUser.id, tempPassword || undefined);
+        const res = await resetAdminUserPassword(
+          targetUser.id,
+          tempPassword || undefined,
+        );
+
         setModalNotice(res.message);
-        onStatusMessage(`Password reset applied for ${targetUser.fullName}.`);
+        onStatusMessage(
+          `Password reset applied for ${targetUser.fullName}.`,
+        );
       } else {
         setModalNotice(
           tempPassword
             ? `Temporary password staged in preview for ${targetUser.email}.`
             : `Password reset staged in preview for ${targetUser.email}.`,
         );
-        onStatusMessage(`Password reset prepared for ${targetUser.fullName}.`);
+
+        onStatusMessage(
+          `Password reset prepared for ${targetUser.fullName}.`,
+        );
       }
+
       setTempPassword('');
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Failed to reset password.');
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Failed to reset password.',
+      );
     } finally {
       setResettingPassword(false);
     }
   }
 
   return (
-    <ModalDialog label={`Edit ${targetUser.fullName}`} onClose={onClose}>
-      <p className="sau-dialog-kicker">EDIT USER · {targetUser.accountCode}</p>
+    <ModalDialog
+      label={`Edit ${targetUser.fullName}`}
+      onClose={onClose}
+    >
+      <p className="sau-dialog-kicker">
+        EDIT USER · {targetUser.accountCode}
+      </p>
+
       <h2>{targetUser.fullName}</h2>
+
       <div className="sau-manage-meta">
         <StatusBadge status={targetUser.status} />
         <span>{targetUser.email}</span>
@@ -691,6 +779,7 @@ function EditUserModal({
           {error}
         </div>
       )}
+
       {modalNotice && (
         <div className="sau-dialog-success" role="status">
           {modalNotice}
@@ -707,6 +796,7 @@ function EditUserModal({
               onChange={(e) => setFirstName(e.target.value)}
             />
           </label>
+
           <label className="sau-field">
             MiddleName
             <input
@@ -715,6 +805,7 @@ function EditUserModal({
               placeholder="Optional"
             />
           </label>
+
           <label className="sau-field">
             Surname *
             <input
@@ -723,6 +814,7 @@ function EditUserModal({
               onChange={(e) => setSurname(e.target.value)}
             />
           </label>
+
           <label className="sau-field">
             Email *
             <input
@@ -732,6 +824,7 @@ function EditUserModal({
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>
+
           <label className="sau-field">
             Phone
             <input
@@ -741,11 +834,14 @@ function EditUserModal({
               placeholder="Optional"
             />
           </label>
+
           <label className="sau-field">
             Role *
             <select
               value={role}
-              onChange={(e) => setRole(e.target.value as BackendRole)}
+              onChange={(e) =>
+                setRole(e.target.value as BackendRole)
+              }
               disabled={isSelf}
             >
               {ALL_ROLES.map((item) => (
@@ -755,11 +851,14 @@ function EditUserModal({
               ))}
             </select>
           </label>
+
           <label className="sau-field">
             Status *
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value as AccountStatus)}
+              onChange={(e) =>
+                setStatus(e.target.value as AccountStatus)
+              }
               disabled={isSelf}
             >
               <option value="Active">Active</option>
@@ -767,6 +866,7 @@ function EditUserModal({
               <option value="Inactive">Inactive</option>
             </select>
           </label>
+
           <label className="sau-field">
             Department
             <input
@@ -774,6 +874,7 @@ function EditUserModal({
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
             />
+
             <datalist id="sau-manage-department-options">
               {DEPARTMENT_OPTIONS.map((dept) => (
                 <option key={dept} value={dept} />
@@ -791,6 +892,7 @@ function EditUserModal({
           >
             Delete user
           </button>
+
           <button
             type="button"
             className="sau-btn-secondary"
@@ -799,6 +901,7 @@ function EditUserModal({
           >
             Close
           </button>
+
           <button
             type="submit"
             className="sau-btn-primary"
@@ -811,10 +914,12 @@ function EditUserModal({
 
       <div className="sau-section-block">
         <h3>Password recovery</h3>
+
         <p>
-          Optionally set a temporary password (min 8 characters) or leave blank to trigger a
-          server-side reset token.
+          Optionally set a temporary password (min 8 characters) or
+          leave blank to trigger a server-side reset token.
         </p>
+
         <div className="sau-password-row">
           <input
             type="text"
@@ -830,13 +935,17 @@ function EditUserModal({
               color: '#183555',
             }}
           />
+
           <button
             type="button"
             className="sau-mini-btn"
-            onClick={() => setTempPassword(generateTemporaryPassword())}
+            onClick={() =>
+              setTempPassword(generateTemporaryPassword())
+            }
           >
             Generate
           </button>
+
           <button
             type="button"
             className="sau-btn-secondary"
@@ -868,15 +977,19 @@ function DeleteUserModal({
   async function handleConfirmDelete() {
     setError(null);
     setDeleting(true);
+
     try {
       if (isLiveBackend) {
         await deleteAdminUser(targetUser.id);
       }
+
       onDeleted(targetUser.id);
       onClose();
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.message : 'Could not delete user account.',
+        err instanceof ApiClientError
+          ? err.message
+          : 'Could not delete user account.',
       );
     } finally {
       setDeleting(false);
@@ -884,21 +997,28 @@ function DeleteUserModal({
   }
 
   return (
-    <ModalDialog label={`Delete ${targetUser.fullName}`} onClose={onClose} compact>
-      <p className="sau-dialog-kicker">CONFIRM DELETION · {targetUser.accountCode}</p>
+    <ModalDialog
+      label={`Delete ${targetUser.fullName}`}
+      onClose={onClose}
+      compact
+    >
+      <p className="sau-dialog-kicker">
+        CONFIRM DELETION · {targetUser.accountCode}
+      </p>
+
       <h2>Permanently delete user?</h2>
 
-<p className="sau-dialog-lead">
-  You are about to permanently delete{' '}
-  <strong>{targetUser.fullName}</strong> ({targetUser.email}).
-  This action cannot be undone.
-</p>
+      <p className="sau-dialog-lead">
+        You are about to permanently delete{' '}
+        <strong>{targetUser.fullName}</strong> ({targetUser.email}).
+        This action cannot be undone.
+      </p>
 
-<p className="sau-dialog-lead">
-  If this account is linked to student, course, assignment or other academic
-  records, the backend may prevent permanent deletion. If that happens,
-  deactivate the account instead.
-</p>
+      <p className="sau-dialog-lead">
+        If this account is linked to student, course, assignment or
+        other academic records, the backend may prevent permanent
+        deletion. If that happens, deactivate the account instead.
+      </p>
 
       {error && (
         <div className="sau-dialog-alert" role="alert">
@@ -915,6 +1035,7 @@ function DeleteUserModal({
         >
           Cancel
         </button>
+
         <button
           type="button"
           className="sau-btn-danger-solid"
@@ -933,25 +1054,34 @@ export function SystemAdminUsers() {
 
   // Never initialise the live directory with demo records.
   const [users, setUsers] = useState<DirectoryUser[]>([]);
-  const [dataSource, setDataSource] = useState<'preview' | 'live' | 'fallback'>('preview');
+  const [dataSource, setDataSource] = useState<
+    'preview' | 'live' | 'fallback'
+  >('preview');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [query, setQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<BackendRole | 'All'>('All');
-  const [statusFilter, setStatusFilter] = useState<AccountStatus | 'All'>('All');
+  const [roleFilter, setRoleFilter] =
+    useState<BackendRole | 'All'>('All');
+  const [statusFilter, setStatusFilter] =
+    useState<AccountStatus | 'All'>('All');
   const [addingUser, setAddingUser] = useState(false);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ message: string; isError?: boolean } | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    isError?: boolean;
+  } | null>(null);
 
   const loadUsers = useCallback(async () => {
     // A real authenticated session is required for the protected API.
     if (!user) {
       setUsers([]);
       setDataSource('preview');
-      setSyncError('You must be signed in to retrieve users from the backend.');
+      setSyncError(
+        'You must be signed in to retrieve users from the backend.',
+      );
       setLoading(false);
       return;
     }
@@ -990,10 +1120,18 @@ export function SystemAdminUsers() {
 
   const visibleUsers = useMemo(() => {
     const normalized = query.trim().toLowerCase();
+
     return users.filter((item) => {
-      if (statusFilter !== 'All' && item.status !== statusFilter) return false;
-      if (roleFilter !== 'All' && item.role !== roleFilter) return false;
+      if (statusFilter !== 'All' && item.status !== statusFilter) {
+        return false;
+      }
+
+      if (roleFilter !== 'All' && item.role !== roleFilter) {
+        return false;
+      }
+
       if (!normalized) return true;
+
       return `${item.firstName} ${item.middleName ?? ''} ${item.surname} ${item.email} ${item.phone ?? ''} ${item.roleLabel} ${item.department} ${item.status} ${item.accountCode}`
         .toLowerCase()
         .includes(normalized);
@@ -1004,10 +1142,12 @@ export function SystemAdminUsers() {
     () => users.find((item) => item.id === viewingId) ?? null,
     [users, viewingId],
   );
+
   const editingUser = useMemo(
     () => users.find((item) => item.id === editingId) ?? null,
     [users, editingId],
   );
+
   const deletingUser = useMemo(
     () => users.find((item) => item.id === deletingId) ?? null,
     [users, deletingId],
@@ -1017,43 +1157,65 @@ export function SystemAdminUsers() {
 
   function handleUserCreated(created: DirectoryUser) {
     setUsers((prev) => [created, ...prev]);
+
     setToast({
       message: `Added ${created.fullName} (${created.roleLabel}) to the user directory.`,
     });
   }
 
   function handleUserUpdated(updated: DirectoryUser) {
-    setUsers((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  } async function handleUserStatusChange(targetUser: DirectoryUser) {
-  const nextStatus: 'Active' | 'Inactive' =
-    targetUser.status === 'Active' ? 'Inactive' : 'Active';
-
-  try {
-    const updated = await updateAdminUser(targetUser.id, {
-      status: nextStatus,
-    });
-
-    handleUserUpdated(updated);
-
-    setToast({
-      message:
-        nextStatus === 'Active'
-          ? `${targetUser.fullName}'s account has been activated.`
-          : `${targetUser.fullName}'s account has been deactivated.`,
-    });
-  } catch (err) {
-    setToast({
-      message:
-        err instanceof ApiClientError
-          ? err.message
-          : `Could not ${nextStatus === 'Active' ? 'activate' : 'deactivate'} this account.`,
-      isError: true,
-    });
+    setUsers((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
   }
-}
+
+  async function handleUserStatusChange(targetUser: DirectoryUser) {
+    const nextStatus: 'Active' | 'Inactive' =
+      targetUser.status === 'Active' ? 'Inactive' : 'Active';
+
+    try {
+      const updated = await updateAdminUser(targetUser.id, {
+        firstName: targetUser.firstName,
+        middleName: targetUser.middleName || undefined,
+        surname: targetUser.surname,
+        email: targetUser.email,
+        phone: targetUser.phone || undefined,
+        accountCode: targetUser.accountCode,
+        role: targetUser.role,
+        department: targetUser.department,
+        status: nextStatus,
+      });
+
+      handleUserUpdated(updated);
+
+      setToast({
+        message:
+          nextStatus === 'Active'
+            ? `${targetUser.fullName}'s account has been activated.`
+            : `${targetUser.fullName}'s account has been deactivated.`,
+      });
+    } catch (err) {
+      setToast({
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : `Could not ${
+                nextStatus === 'Active'
+                  ? 'activate'
+                  : 'deactivate'
+              } this account.`,
+        isError: true,
+      });
+    }
+  }
+
   function handleUserDeleted(deletedId: string) {
     const removed = users.find((item) => item.id === deletedId);
-    setUsers((prev) => prev.filter((item) => item.id !== deletedId));
+
+    setUsers((prev) =>
+      prev.filter((item) => item.id !== deletedId),
+    );
+
     setToast({
       message: removed
         ? `Deleted ${removed.fullName} (${removed.email}) from the directory.`
@@ -1064,47 +1226,61 @@ export function SystemAdminUsers() {
   return (
     <div className="sau-page">
       <header className="sau-header">
-  <p className="sau-eyebrow">SYSTEM ADMINISTRATOR WORKSPACE</p>
-  <h1>Users</h1>
-  <p>Manage system users, roles, access and account status.</p>
-</header>
+        <p className="sau-eyebrow">SYSTEM ADMINISTRATOR WORKSPACE</p>
+        <h1>Users</h1>
+        <p>Manage system users, roles, access and account status.</p>
+      </header>
 
       {dataSource === 'live' ? (
         <div className="sau-banner sau-banner-live" role="status">
           <span>
-            System Administrator · Connected to live user directory ({users.length} accounts).
+            System Administrator · Connected to live user directory (
+            {users.length} accounts).
           </span>
-          <button type="button" className="sau-banner-action" onClick={loadUsers}>
+
+          <button
+            type="button"
+            className="sau-banner-action"
+            onClick={loadUsers}
+          >
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
       ) : dataSource === 'fallback' ? (
-  <div className="sau-banner sau-banner-warn" role="alert">
-    <span>{syncError || 'The backend user directory is unavailable.'}</span>
-    <button
-      type="button"
-      className="sau-banner-action"
-      onClick={loadUsers}
-      disabled={loading}
-    >
-      {loading ? 'Connecting…' : 'Retry connection'}
-    </button>
-  </div>
-     ) : (
-  <div className="sau-banner" role="status">
-    <span>
-      Backend connection has not been established. Sign in with an authenticated account
-      to retrieve the live user directory.
-    </span>
-  </div>
-)}
+        <div className="sau-banner sau-banner-warn" role="alert">
+          <span>
+            {syncError ||
+              'The backend user directory is unavailable.'}
+          </span>
+
+          <button
+            type="button"
+            className="sau-banner-action"
+            onClick={loadUsers}
+            disabled={loading}
+          >
+            {loading ? 'Connecting…' : 'Retry connection'}
+          </button>
+        </div>
+      ) : (
+        <div className="sau-banner" role="status">
+          <span>
+            Backend connection has not been established. Sign in
+            with an authenticated account to retrieve the live user
+            directory.
+          </span>
+        </div>
+      )}
 
       {toast && (
         <div
-          className={`sau-toast${toast.isError ? ' sau-toast-error' : ''}`}
+          className={`sau-toast${
+            toast.isError ? ' sau-toast-error' : ''
+          }`}
           role="status"
         >
           <span>{toast.message}</span>
+
           <button
             type="button"
             aria-label="Dismiss notification"
@@ -1119,30 +1295,37 @@ export function SystemAdminUsers() {
         <div className="sau-card-head">
           <div>
             <h2>User directory</h2>
+
             <p>
-              Create, view, edit, and manage user accounts across all roles and departments.
+              Create, view, edit, and manage user accounts across all
+              roles and departments.
             </p>
           </div>
+
           <button
-  type="button"
-  className="sau-add-btn"
-  onClick={() => setAddingUser(true)}
-  disabled={!isLiveBackend || loading}
-  title={
-    !isLiveBackend
-      ? 'Connect to the backend before creating users'
-      : 'Add a new user'
-  }
->
-  + Add user
-</button>
+            type="button"
+            className="sau-add-btn"
+            onClick={() => setAddingUser(true)}
+            disabled={!isLiveBackend || loading}
+            title={
+              !isLiveBackend
+                ? 'Connect to the backend before creating users'
+                : 'Add a new user'
+            }
+          >
+            + Add user
+          </button>
         </div>
 
         <div className="sau-filters">
           <div className="sau-search-wrap">
-            <label htmlFor="sau-user-search" className="sr-only">
+            <label
+              htmlFor="sau-user-search"
+              className="sr-only"
+            >
               Search user directory
             </label>
+
             <input
               id="sau-user-search"
               type="search"
@@ -1151,16 +1334,26 @@ export function SystemAdminUsers() {
               placeholder="Search this section..."
             />
           </div>
+
           <div className="sau-select-wrap">
-            <label htmlFor="sau-role-filter" className="sr-only">
+            <label
+              htmlFor="sau-role-filter"
+              className="sr-only"
+            >
               Filter by role
             </label>
+
             <select
               id="sau-role-filter"
               value={roleFilter}
-              onChange={(event) => setRoleFilter(event.target.value as BackendRole | 'All')}
+              onChange={(event) =>
+                setRoleFilter(
+                  event.target.value as BackendRole | 'All',
+                )
+              }
             >
               <option value="All">All roles</option>
+
               {ALL_ROLES.map((item) => (
                 <option key={item} value={item}>
                   {ROLE_DIRECTORY_META[item].label}
@@ -1168,15 +1361,22 @@ export function SystemAdminUsers() {
               ))}
             </select>
           </div>
+
           <div className="sau-select-wrap">
-            <label htmlFor="sau-status-filter" className="sr-only">
+            <label
+              htmlFor="sau-status-filter"
+              className="sr-only"
+            >
               Filter by account status
             </label>
+
             <select
               id="sau-status-filter"
               value={statusFilter}
               onChange={(event) =>
-                setStatusFilter(event.target.value as AccountStatus | 'All')
+                setStatusFilter(
+                  event.target.value as AccountStatus | 'All',
+                )
               }
             >
               <option value="All">All statuses</option>
@@ -1190,17 +1390,18 @@ export function SystemAdminUsers() {
         <div className="sau-table-wrap">
           <table className="sau-table">
             <thead>
-  <tr>
-    <th>FIRST NAME</th>
-    <th>MIDDLE NAME</th>
-    <th>SURNAME</th>
-    <th>EMAIL</th>
-    <th>PHONE</th>
-    <th>ROLE</th>
-    <th>STATUS</th>
-    <th>ACTIONS</th>
-  </tr>
-</thead>
+              <tr>
+                <th>FIRST NAME</th>
+                <th>MIDDLE NAME</th>
+                <th>SURNAME</th>
+                <th>EMAIL</th>
+                <th>PHONE</th>
+                <th>ROLE</th>
+                <th>STATUS</th>
+                <th>ACTIONS</th>
+              </tr>
+            </thead>
+
             <tbody>
               {loading && users.length === 0 ? (
                 <tr>
@@ -1210,74 +1411,112 @@ export function SystemAdminUsers() {
                 </tr>
               ) : visibleUsers.length > 0 ? (
                 visibleUsers.map((item) => {
-                  const isSelf = Boolean(user?.id && user.id === item.id);
+                  const isSelf = Boolean(
+                    user?.id && user.id === item.id,
+                  );
+
                   return (
                     <tr key={item.id}>
-                      <td className="sau-cell-primary">{item.firstName}</td>
-                      <td className={item.middleName ? undefined : 'sau-cell-muted'}>
+                      <td className="sau-cell-primary">
+                        {item.firstName}
+                      </td>
+
+                      <td
+                        className={
+                          item.middleName
+                            ? undefined
+                            : 'sau-cell-muted'
+                        }
+                      >
                         {item.middleName || '—'}
                       </td>
-                      <td className="sau-cell-primary">{item.surname}</td>
-                      <td className="sau-cell-email">{item.email}</td>
-                      <td className={item.phone ? undefined : 'sau-cell-muted'}>
+
+                      <td className="sau-cell-primary">
+                        {item.surname}
+                      </td>
+
+                      <td className="sau-cell-email">
+                        {item.email}
+                      </td>
+
+                      <td
+                        className={
+                          item.phone
+                            ? undefined
+                            : 'sau-cell-muted'
+                        }
+                      >
                         {item.phone || '—'}
                       </td>
+
                       <td>{item.roleLabel}</td>
+
                       <td>
                         <StatusBadge status={item.status} />
                       </td>
+
                       <td>
                         <div className="sau-row-actions">
-  {/* View user details */}
-  <button
-    type="button"
-    className="sau-action-link sau-action-view"
-    onClick={() => setViewingId(item.id)}
-  >
-    View
-  </button>
+                          {/* View user details */}
+                          <button
+                            type="button"
+                            className="sau-action-link sau-action-view"
+                            onClick={() =>
+                              setViewingId(item.id)
+                            }
+                          >
+                            View
+                          </button>
 
-  {/* Edit user details */}
-  <button
-    type="button"
-    className="sau-action-link"
-    onClick={() => setEditingId(item.id)}
-  >
-    Edit
-  </button>
+                          {/* Edit user details */}
+                          <button
+                            type="button"
+                            className="sau-action-link"
+                            onClick={() =>
+                              setEditingId(item.id)
+                            }
+                          >
+                            Edit
+                          </button>
 
-  {/* Activate or deactivate account */}
-  {!isSelf && (
-    <button
-      type="button"
-      className="sau-action-link"
-      onClick={() => void handleUserStatusChange(item)}
-      disabled={loading}
-      title={
-        item.status === 'Active'
-          ? 'Deactivate this account'
-          : 'Activate this account'
-      }
-    >
-      {item.status === 'Active' ? 'Deactivate' : 'Activate'}
-    </button>
-  )}
+                          {/* Activate or deactivate account */}
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              className="sau-action-link"
+                              onClick={() =>
+                                void handleUserStatusChange(item)
+                              }
+                              disabled={loading}
+                              title={
+                                item.status === 'Active'
+                                  ? 'Deactivate this account'
+                                  : 'Activate this account'
+                              }
+                            >
+                              {item.status === 'Active'
+                                ? 'Deactivate'
+                                : 'Activate'}
+                            </button>
+                          )}
 
-  {/* Permanently delete user */}
-  <button
-    type="button"
-    className="sau-action-link sau-action-delete"
-    disabled={isSelf}
-    title={
-      isSelf
-        ? 'You cannot delete your own active session account'
-        : 'Permanently delete this user'
-    }
-    onClick={() => setDeletingId(item.id)}
-  >
-    Delete
-  </button>
-</div>
+                          {/* Permanently delete user */}
+                          <button
+                            type="button"
+                            className="sau-action-link sau-action-delete"
+                            disabled={isSelf}
+                            title={
+                              isSelf
+                                ? 'You cannot delete your own active session account'
+                                : 'Permanently delete this user'
+                            }
+                            onClick={() =>
+                              setDeletingId(item.id)
+                            }
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1285,10 +1524,13 @@ export function SystemAdminUsers() {
               ) : (
                 <tr>
                   <td colSpan={8} className="sau-empty">
-                   {dataSource === 'fallback'
-  ? 'Users could not be loaded from the backend. Check the connection and retry.'
-  : 'No user accounts match your search or filters.'}
-                    {(query || roleFilter !== 'All' || statusFilter !== 'All') && (
+                    {dataSource === 'fallback'
+                      ? 'Users could not be loaded from the backend. Check the connection and retry.'
+                      : 'No user accounts match your search or filters.'}
+
+                    {(query ||
+                      roleFilter !== 'All' ||
+                      statusFilter !== 'All') && (
                       <button
                         type="button"
                         className="sau-clear-btn"
@@ -1310,10 +1552,14 @@ export function SystemAdminUsers() {
 
         <div className="sau-table-footer">
           <span>
-            Showing {visibleUsers.length} of {users.length} user accounts
+            Showing {visibleUsers.length} of {users.length} user
+            accounts
           </span>
+
           <span>
-            {isLiveBackend ? 'Synced with backend API' : 'Interactive preview state'}
+            {isLiveBackend
+              ? 'Synced with backend API'
+              : 'Interactive preview state'}
           </span>
         </div>
       </section>
@@ -1330,7 +1576,9 @@ export function SystemAdminUsers() {
       {viewingUser && (
         <ViewUserModal
           targetUser={viewingUser}
-          isSelf={Boolean(user?.id && user.id === viewingUser.id)}
+          isSelf={Boolean(
+            user?.id && user.id === viewingUser.id,
+          )}
           onClose={() => setViewingId(null)}
           onEdit={() => {
             const id = viewingUser.id;
@@ -1353,7 +1601,9 @@ export function SystemAdminUsers() {
           isLiveBackend={isLiveBackend}
           onClose={() => setEditingId(null)}
           onUpdated={handleUserUpdated}
-          onStatusMessage={(message) => setToast({ message })}
+          onStatusMessage={(message) =>
+            setToast({ message })
+          }
           onRequestDelete={() => {
             const id = editingUser.id;
             setEditingId(null);
