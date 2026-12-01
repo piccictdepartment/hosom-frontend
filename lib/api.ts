@@ -35,6 +35,46 @@ export function roleEnumToSlug(role: BackendRole): RoleSlug {
   return ROLE_TO_SLUG[role];
 }
 
+export interface ProgramRecord {
+  id: string;
+  code: string;
+  name: string;
+  awardType: string;
+  duration: string | null;
+  description: string | null;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ProgramInput {
+  code: string;
+  name: string;
+  awardType: string;
+  duration?: string | null;
+  description?: string | null;
+  isActive?: boolean;
+}
+
+export interface CourseRecord {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  credits: number;
+  status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CourseInput {
+  code: string;
+  title: string;
+  description?: string | null;
+  credits?: number;
+  status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+}
+
 export interface CourseSummary {
   id: string;
   code: string;
@@ -270,4 +310,54 @@ export async function apiRequest<T>(
   }
 
   return { data: json.data as T, meta: json.meta };
+}
+
+export async function listPrograms(): Promise<ProgramRecord[]> {
+  const { data } = await apiRequest<ProgramRecord[]>('/api/programs');
+  return data;
+}
+
+export async function createProgram(input: ProgramInput): Promise<ProgramRecord> {
+  const { data } = await apiRequest<ProgramRecord>('/api/programs', {
+    method: 'POST',
+    body: input,
+  });
+  return data;
+}
+
+export async function updateProgram(id: string, input: Partial<ProgramInput>): Promise<ProgramRecord> {
+  const { data } = await apiRequest<ProgramRecord>(`/api/programs/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
+  return data;
+}
+
+export async function deleteProgram(id: string): Promise<void> {
+  await apiRequest<void>(`/api/programs/${id}`, { method: 'DELETE' });
+}
+
+export async function listCourses(): Promise<CourseRecord[]> {
+  const { data } = await apiRequest<CourseRecord[]>('/api/courses');
+  return data;
+}
+
+export async function createCourse(input: CourseInput): Promise<CourseRecord> {
+  const { data } = await apiRequest<CourseRecord>('/api/courses', {
+    method: 'POST',
+    body: input,
+  });
+  return data;
+}
+
+export async function updateCourse(id: string, input: Partial<CourseInput>): Promise<CourseRecord> {
+  const { data } = await apiRequest<CourseRecord>(`/api/courses/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
+  return data;
+}
+
+export async function deleteCourse(id: string): Promise<void> {
+  await apiRequest<void>(`/api/courses/${id}`, { method: 'DELETE' });
 }

@@ -28,6 +28,7 @@ import { LearningContent } from '@/components/portal/learning-content';
 import { AccountContent } from '@/components/portal/account-content';
 import { ManagementContent } from '@/components/portal/management-content';
 import { SystemAdminUsers } from '@/components/portal/system-admin-users';
+import { CoursesManager, ProgrammesManager } from '@/components/system-admin/academic-definitions';
 import { WorkflowWorkspace } from '@/components/portal/workflow-workspace';
 import { AdmissionsWorkspace } from '@/components/portal/admissions-workspace';
 import { IntakeManagementWorkspace } from '@/components/portal/intake-management-workspace';
