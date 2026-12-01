@@ -1,0 +1,171 @@
+.ad-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.ad-primary-btn {
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 16px;
+  background: #14498a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.ad-primary-btn:hover:not(:disabled) {
+  background: #0e386c;
+}
+
+.ad-primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ad-danger-btn {
+  border: 0;
+  border-radius: 6px;
+  padding: 9px 15px;
+  background: #b42318;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ad-danger-btn:hover:not(:disabled) {
+  background: #912018;
+}
+
+.ad-danger-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ad-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.ad-row-delete {
+  color: #b42318;
+}
+
+.ad-banner {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ad-banner-error {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  color: #b42318;
+}
+
+.ad-banner-success {
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+  color: #067647;
+}
+
+.ad-banner button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.ad-form {
+  display: grid;
+  gap: 14px;
+}
+
+.ad-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ad-field {
+  display: grid;
+  gap: 6px;
+}
+
+.ad-field label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #355272;
+}
+
+.ad-field input,
+.ad-field select,
+.ad-field textarea {
+  width: 100%;
+  border: 1px solid #cddceb;
+  border-radius: 6px;
+  padding: 9px 11px;
+  font-size: 12px;
+  color: #143254;
+  background: #fff;
+  font-family: inherit;
+}
+
+.ad-field input:focus,
+.ad-field select:focus,
+.ad-field textarea:focus {
+  outline: 2px solid #74aae8;
+  outline-offset: 1px;
+  border-color: #2f73bf;
+}
+
+.ad-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #214064;
+  cursor: pointer;
+}
+
+.ad-checkbox-row input {
+  width: auto;
+}
+
+.ad-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid #e7edf5;
+}
+
+.ad-confirm-copy {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #365272;
+  margin: 0 0 16px;
+}
+
+@media (max-width: 600px) {
+  .ad-form-row {
+    grid-template-columns: 1fr;
+  }
+}
