@@ -132,6 +132,14 @@ export function PortalSection({
     return <SystemAdminUsers />;
   }
 
+  if (role === 'system-admin' && section === 'Programmes') {
+    return <ProgrammesManager />;
+  }
+
+  if (role === 'system-admin' && section === 'Courses') {
+    return <CoursesManager />;
+  }
+
   // Intake Management belongs exclusively to the Head of Programs.
   if (role === 'head-of-programs' && section === 'Intake Management') {
     return <IntakeManagementWorkspace />;
