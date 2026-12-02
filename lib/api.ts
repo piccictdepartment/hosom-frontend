@@ -75,6 +75,72 @@ export interface CourseInput {
   status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
 }
 
+export interface HopCourseRecord {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  credits: number;
+  status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+  hopProgramId: string | null;
+  referenceCourseId: string | null;
+  hopProgram?: {
+    id: string;
+    code: string;
+    name: string;
+  } | null;
+  referenceCourse?: {
+    id: string;
+    code: string;
+    title: string;
+  } | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface HopCourseInput {
+  code: string;
+  title: string;
+  description?: string | null;
+  credits?: number;
+  status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+  hopProgramId?: string | null;
+  referenceCourseId?: string | null;
+}
+
+export interface HopProgramRecord {
+  id: string;
+  code: string;
+  name: string;
+  awardType: string;
+  duration: string | null;
+  description: string | null;
+  isActive: boolean;
+  referenceProgramId: string | null;
+  referenceProgram?: {
+    id: string;
+    code: string;
+    name: string;
+  } | null;
+  courses?: HopCourseRecord[];
+  _count?: {
+    courses: number;
+    intakePrograms: number;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface HopProgramInput {
+  code: string;
+  name: string;
+  awardType: string;
+  duration?: string | null;
+  description?: string | null;
+  isActive?: boolean;
+  referenceProgramId?: string | null;
+}
+
 export interface CourseSummary {
   id: string;
   code: string;
@@ -360,4 +426,56 @@ export async function updateCourse(id: string, input: Partial<CourseInput>): Pro
 
 export async function deleteCourse(id: string): Promise<void> {
   await apiRequest<void>(`/api/courses/${id}`, { method: 'DELETE' });
+}
+
+export async function listHopPrograms(params?: { active?: boolean }): Promise<HopProgramRecord[]> {
+  const qs = params?.active !== undefined ? `?active=${String(params.active)}` : '';
+  const { data } = await apiRequest<HopProgramRecord[]>(`/api/hop-programs${qs}`);
+  return data;
+}
+
+export async function createHopProgram(input: HopProgramInput): Promise<HopProgramRecord> {
+  const { data } = await apiRequest<HopProgramRecord>('/api/hop-programs', {
+    method: 'POST',
+    body: input,
+  });
+  return data;
+}
+
+export async function updateHopProgram(id: string, input: Partial<HopProgramInput>): Promise<HopProgramRecord> {
+  const { data } = await apiRequest<HopProgramRecord>(`/api/hop-programs/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
+  return data;
+}
+
+export async function deleteHopProgram(id: string): Promise<void> {
+  await apiRequest<void>(`/api/hop-programs/${id}`, { method: 'DELETE' });
+}
+
+export async function listHopCourses(params?: { hopProgramId?: string }): Promise<HopCourseRecord[]> {
+  const qs = params?.hopProgramId ? `?hopProgramId=${encodeURIComponent(params.hopProgramId)}` : '';
+  const { data } = await apiRequest<HopCourseRecord[]>(`/api/hop-courses${qs}`);
+  return data;
+}
+
+export async function createHopCourse(input: HopCourseInput): Promise<HopCourseRecord> {
+  const { data } = await apiRequest<HopCourseRecord>('/api/hop-courses', {
+    method: 'POST',
+    body: input,
+  });
+  return data;
+}
+
+export async function updateHopCourse(id: string, input: Partial<HopCourseInput>): Promise<HopCourseRecord> {
+  const { data } = await apiRequest<HopCourseRecord>(`/api/hop-courses/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
+  return data;
+}
+
+export async function deleteHopCourse(id: string): Promise<void> {
+  await apiRequest<void>(`/api/hop-courses/${id}`, { method: 'DELETE' });
 }

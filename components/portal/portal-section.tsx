@@ -29,6 +29,7 @@ import { AccountContent } from '@/components/portal/account-content';
 import { ManagementContent } from '@/components/portal/management-content';
 import { SystemAdminUsers } from '@/components/portal/system-admin-users';
 import { CoursesManager, ProgrammesManager } from '@/components/system-admin/academic-definitions';
+import { HopCoursesManager, HopProgrammesManager } from '@/components/head-of-programs/academic-offerings';
 import { WorkflowWorkspace } from '@/components/portal/workflow-workspace';
 import { AdmissionsWorkspace } from '@/components/portal/admissions-workspace';
 import { IntakeManagementWorkspace } from '@/components/portal/intake-management-workspace';
@@ -140,7 +141,15 @@ export function PortalSection({
     return <CoursesManager />;
   }
 
-  // Intake Management belongs exclusively to the Head of Programs.
+  // Intake Management, Programmes and Courses belong to Head of Programs.
+  if (role === 'head-of-programs' && section === 'Programmes') {
+    return <HopProgrammesManager />;
+  }
+
+  if (role === 'head-of-programs' && section === 'Courses') {
+    return <HopCoursesManager />;
+  }
+
   if (role === 'head-of-programs' && section === 'Intake Management') {
     return <IntakeManagementWorkspace />;
   }

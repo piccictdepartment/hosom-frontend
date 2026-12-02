@@ -183,7 +183,7 @@ export function IntakeManagementWorkspace() {
 
   const loadProgrammes = useCallback(async () => {
     const response = await apiRequest<Programme[]>(
-      "/api/programs?active=true",
+      "/api/hop-programs?active=true",
     );
 
     setProgrammes(response.data ?? []);
