@@ -195,6 +195,12 @@ export interface AdmissionApplication {
     comments?: string | null;
     reviewedAt: string;
   }>;
+
+  student?: {
+    id: string;
+    studentNumber?: string | null;
+    status: string;
+  } | null;
 }
 
 // ======================================================
@@ -452,5 +458,20 @@ export const admissionsApi = {
     }>(
       `/api/admissions/selection-batches/${encodeURIComponent(batchId)}/finalise`,
     );
+  },
+
+  // ====================================================
+  // SECRETARIAT — ENROL ADMITTED APPLICANTS
+  // ====================================================
+
+  enrolApplications(applicationIds: string[]) {
+    return post<{
+      enrolledCount: number;
+      applications: Array<{
+        applicationId: string;
+        studentId: string;
+        studentNumber: string;
+      }>;
+    }>("/api/admissions/enrol", { applicationIds });
   },
 };
