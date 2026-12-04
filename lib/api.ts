@@ -663,3 +663,147 @@ export async function updateHopCourse(id: string, input: Partial<HopCourseInput>
 export async function deleteHopCourse(id: string): Promise<void> {
   await apiRequest<void>(`/api/hop-courses/${id}`, { method: 'DELETE' });
 }
+
+// ------------------------------------------------------
+// FEES: FEE STRUCTURES
+// ------------------------------------------------------
+
+function buildQueryString(
+  filters: Record<string, string | undefined>,
+): string {
+  const params = new URLSearchParams();
+
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') {
+      params.set(key, value);
+    }
+  });
+
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export async function listFeeStructures(
+  filters: FeeStructureListFilters = {},
+): Promise<FeeStructureRecord[]> {
+  const query = buildQueryString({
+    search: filters.search,
+    academicPeriodId: filters.academicPeriodId,
+    programId: filters.programId,
+    status: filters.status,
+  });
+
+  const { data } = await apiRequest<FeeStructureRecord[]>(
+    `/api/payments/fee-structures${query}`,
+  );
+
+  return data;
+}
+
+export async function createFeeStructure(
+  input: FeeStructureInput,
+): Promise<FeeStructureRecord> {
+  const { data } = await apiRequest<FeeStructureRecord>(
+    '/api/payments/fee-structures',
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
+
+  return data;
+}
+
+export async function updateFeeStructure(
+  id: string,
+  input: Partial<FeeStructureInput>,
+): Promise<FeeStructureRecord> {
+  const { data } = await apiRequest<FeeStructureRecord>(
+    `/api/payments/fee-structures/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: input,
+    },
+  );
+
+  return data;
+}
+
+export async function deleteFeeStructure(id: string): Promise<void> {
+  await apiRequest<void>(
+    `/api/payments/fee-structures/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+// ------------------------------------------------------
+// FEES: STUDENT FEE ACCOUNTS
+// ------------------------------------------------------
+
+export async function listFeeAccounts(
+  filters: FeeAccountListFilters = {},
+): Promise<FeeAccountRecord[]> {
+  const query = buildQueryString({
+    search: filters.search,
+    feeStructureId: filters.feeStructureId,
+    studentId: filters.studentId,
+    status: filters.status,
+  });
+
+  const { data } = await apiRequest<FeeAccountRecord[]>(
+    `/api/payments/fee-accounts${query}`,
+  );
+
+  return data;
+}
+
+export async function generateFeeAccounts(
+  feeStructureId: string,
+): Promise<GenerateFeeAccountsResult> {
+  const { data } = await apiRequest<GenerateFeeAccountsResult>(
+    `/api/payments/fee-structures/${encodeURIComponent(feeStructureId)}/generate-accounts`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+
+  return data;
+}
+
+// ------------------------------------------------------
+// FEES: PAYMENTS AND RECEIPTS
+// ------------------------------------------------------
+
+export async function listFeePayments(
+  filters: FeePaymentListFilters = {},
+): Promise<FeePaymentRecord[]> {
+  const query = buildQueryString({
+    studentFeeAccountId: filters.studentFeeAccountId,
+    status: filters.status,
+    method: filters.method,
+  });
+
+  const { data } = await apiRequest<FeePaymentRecord[]>(
+    `/api/payments${query}`,
+  );
+
+  return data;
+}
+
+export async function recordFeePayment(
+  accountId: string,
+  input: FeePaymentInput,
+): Promise<RecordFeePaymentResult> {
+  const { data } = await apiRequest<RecordFeePaymentResult>(
+    `/api/payments/fee-accounts/${encodeURIComponent(accountId)}/payments`,
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
+
+  return data;
+}
