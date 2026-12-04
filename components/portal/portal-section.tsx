@@ -1,4 +1,3 @@
-
 import { notFound } from 'next/navigation';
 import type { RoleSlug } from '@/lib/demo-data';
 
@@ -32,6 +31,7 @@ import { CoursesManager, ProgrammesManager } from '@/components/system-admin/aca
 import { WorkflowWorkspace } from '@/components/portal/workflow-workspace';
 import { AdmissionsWorkspace } from '@/components/portal/admissions-workspace';
 import { IntakeManagementWorkspace } from '@/components/portal/intake-management-workspace';
+import { FeeAccountsWorkspace } from '@/components/portal/fee-accounts-workspace';
 
 import {
   StudentAssessments,
@@ -132,12 +132,16 @@ export function PortalSection({
     return <SystemAdminUsers />;
   }
 
+  // Fee account management belongs exclusively to Finance.
+  if (role === 'finance' && section === 'Fee Accounts') {
+    return <FeeAccountsWorkspace />;
+  }
+
   // Intake Management belongs exclusively to the Head of Programs.
   if (role === 'head-of-programs' && section === 'Intake Management') {
     return <IntakeManagementWorkspace />;
   }
 
-  // Admissions workflow routing:
   // Applications, Admissions and Enrolment belong to the Secretariat.
   // Admission Approvals belongs to the Head of Programs.
   if (
