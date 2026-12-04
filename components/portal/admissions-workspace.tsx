@@ -184,6 +184,8 @@ export function AdmissionsWorkspace({ role, section }: Props) {
   const [selectedApplicationIds, setSelectedApplicationIds] = useState<
     string[]
   >([]);
+  const [selectedEnrolIds, setSelectedEnrolIds] = useState<string[]>([]);
+  const [enrolmentIntakeId, setEnrolmentIntakeId] = useState<string>("ALL");
   const [batchName, setBatchName] = useState("");
   const [approvalComments, setApprovalComments] = useState("");
 
@@ -310,6 +312,67 @@ export function AdmissionsWorkspace({ role, section }: Props) {
       ),
     [selectedApplications],
   );
+
+  const enrolmentIntakes = useMemo(() => {
+    const map = new Map<string, string>();
+    applications.forEach((application) => {
+      if (
+        ["ADMITTED", "READY_FOR_ENROLMENT", "ENROLLED"].includes(
+          application.status,
+        )
+      ) {
+        const intake = application.intakeProgram?.intake;
+        if (intake?.id) {
+          map.set(intake.id, intake.name || intake.code || "Unnamed intake");
+        }
+      }
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [applications]);
+
+  const matchesEnrolmentIntake = useCallback(
+    (application: AdmissionApplication) =>
+      enrolmentIntakeId === "ALL" ||
+      application.intakeProgram?.intake?.id === enrolmentIntakeId,
+    [enrolmentIntakeId],
+  );
+
+  const admissionRegisterApplications = useMemo(
+    () =>
+      filteredApplications.filter(
+        (application) =>
+          ["ADMITTED", "READY_FOR_ENROLMENT", "ENROLLED"].includes(
+            application.status,
+          ) && matchesEnrolmentIntake(application),
+      ),
+    [filteredApplications, matchesEnrolmentIntake],
+  );
+
+  const enrollableRegisterApplications = useMemo(
+    () =>
+      admissionRegisterApplications.filter((application) =>
+        ["ADMITTED", "READY_FOR_ENROLMENT"].includes(application.status),
+      ),
+    [admissionRegisterApplications],
+  );
+
+  const enrolledStudents = useMemo(
+    () =>
+      filteredApplications.filter(
+        (application) =>
+          application.status === "ENROLLED" &&
+          matchesEnrolmentIntake(application),
+      ),
+    [filteredApplications, matchesEnrolmentIntake],
+  );
+
+  const selectedIntakeLabel = useMemo(() => {
+    if (enrolmentIntakeId === "ALL") return "all intakes";
+    return (
+      enrolmentIntakes.find((intake) => intake.id === enrolmentIntakeId)
+        ?.name || "selected intake"
+    );
+  }, [enrolmentIntakeId, enrolmentIntakes]);
 
   const selectedIntakeId =
     selectedIntakeIds.length === 1 ? selectedIntakeIds[0] : "";
@@ -521,6 +584,64 @@ export function AdmissionsWorkspace({ role, section }: Props) {
       setNotice({
         type: "success",
         message: `Admissions finalised. ${result.data.admissions.length} student record(s) were created.`,
+      });
+
+      await loadWorkspace();
+    } catch (error) {
+      setNotice({
+        type: "error",
+        message: getErrorMessage(error),
+      });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const toggleEnrolSelection = (applicationId: string) => {
+    setSelectedEnrolIds((current) =>
+      current.includes(applicationId)
+        ? current.filter((id) => id !== applicationId)
+        : [...current, applicationId],
+    );
+  };
+
+  const toggleAllEnrollable = () => {
+    const allIds = enrollableRegisterApplications.map((app) => app.id);
+    const allSelected =
+      allIds.length > 0 &&
+      allIds.every((id) => selectedEnrolIds.includes(id));
+
+    if (allSelected) {
+      setSelectedEnrolIds((current) =>
+        current.filter((id) => !allIds.includes(id)),
+      );
+    } else {
+      setSelectedEnrolIds((current) =>
+        Array.from(new Set([...current, ...allIds])),
+      );
+    }
+  };
+
+  const handleEnrolApplications = async (applicationIds: string[]) => {
+    if (applicationIds.length === 0) return;
+
+    const busyKey =
+      applicationIds.length === 1
+        ? `enrol-${applicationIds[0]}`
+        : "enrol-batch";
+
+    setBusy(busyKey);
+
+    try {
+      const result = await admissionsApi.enrolApplications(applicationIds);
+
+      setSelectedEnrolIds((current) =>
+        current.filter((id) => !applicationIds.includes(id)),
+      );
+
+      setNotice({
+        type: "success",
+        message: `Enrolled ${result.data.enrolledCount} student(s) successfully.`,
       });
 
       await loadWorkspace();
@@ -1346,21 +1467,67 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                     <p>Applicants who have been admitted or enrolled.</p>
                   </div>
 
-                  <div className="aw-search aw-search-compact">
-                    <span>⌕</span>
-                    <input
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                      placeholder="Search applicants..."
-                    />
+                  <div className="aw-toolbar">
+                    <select
+                      aria-label="Filter by intake"
+                      value={enrolmentIntakeId}
+                      onChange={(event) => {
+                        setEnrolmentIntakeId(event.target.value);
+                        setSelectedEnrolIds([]);
+                      }}
+                    >
+                      <option value="ALL">All intakes</option>
+                      {enrolmentIntakes.map((intake) => (
+                        <option key={intake.id} value={intake.id}>
+                          {intake.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="aw-search aw-search-compact">
+                      <span>⌕</span>
+                      <input
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder="Search applicants..."
+                      />
+                    </div>
+
+                    {selectedEnrolIds.length > 0 && (
+                      <button
+                        type="button"
+                        className="aw-button aw-button-primary"
+                        onClick={() =>
+                          void handleEnrolApplications(selectedEnrolIds)
+                        }
+                        disabled={busy !== ""}
+                      >
+                        {busy === "enrol-batch"
+                          ? "Enrolling..."
+                          : `Enroll selected (${selectedEnrolIds.length})`}
+                      </button>
+                    )}
+
+                    {enrollableRegisterApplications.length > 0 && (
+                      <button
+                        type="button"
+                        className="aw-button aw-button-secondary"
+                        onClick={() =>
+                          void handleEnrolApplications(
+                            enrollableRegisterApplications.map((app) => app.id),
+                          )
+                        }
+                        disabled={busy !== ""}
+                      >
+                        {busy === "enrol-batch"
+                          ? "Enrolling..."
+                          : `Enroll all admitted (${enrollableRegisterApplications.length})`}
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {filteredApplications.filter((application) =>
-                  ["ADMITTED", "READY_FOR_ENROLMENT", "ENROLLED"].includes(
-                    application.status,
-                  ),
-                ).length === 0 ? (
+                {admissionRegisterApplications.length === 0 ? (
                   <EmptyState
                     title="No admitted applicants"
                     description="Applicants will appear here after their admission batches have been finalised."
@@ -1370,25 +1537,55 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                     <table className="aw-table">
                       <thead>
                         <tr>
+                          <th>
+                            <input
+                              type="checkbox"
+                              aria-label="Select all admitted applicants"
+                              checked={
+                                enrollableRegisterApplications.length > 0 &&
+                                enrollableRegisterApplications.every((app) =>
+                                  selectedEnrolIds.includes(app.id),
+                                )
+                              }
+                              onChange={toggleAllEnrollable}
+                              disabled={
+                                enrollableRegisterApplications.length === 0
+                              }
+                            />
+                          </th>
                           <th>Reference</th>
                           <th>Applicant</th>
                           <th>Programme</th>
                           <th>Intake</th>
                           <th>Status</th>
+                          <th>Action</th>
                         </tr>
                       </thead>
 
                       <tbody>
-                        {filteredApplications
-                          .filter((application) =>
-                            [
-                              "ADMITTED",
-                              "READY_FOR_ENROLMENT",
-                              "ENROLLED",
-                            ].includes(application.status),
-                          )
-                          .map((application) => (
+                        {admissionRegisterApplications.map((application) => {
+                          const canEnrol = [
+                            "ADMITTED",
+                            "READY_FOR_ENROLMENT",
+                          ].includes(application.status);
+
+                          return (
                             <tr key={application.id}>
+                              <td>
+                                {canEnrol ? (
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Select ${applicantName(application)}`}
+                                    checked={selectedEnrolIds.includes(
+                                      application.id,
+                                    )}
+                                    onChange={() =>
+                                      toggleEnrolSelection(application.id)
+                                    }
+                                  />
+                                ) : null}
+                              </td>
+
                               <td className="aw-reference">
                                 {application.reference}
                               </td>
@@ -1405,8 +1602,109 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                               <td>
                                 <StatusLabel status={application.status} />
                               </td>
+
+                              <td>
+                                {canEnrol ? (
+                                  <button
+                                    type="button"
+                                    className="aw-button aw-button-small aw-button-primary"
+                                    onClick={() =>
+                                      void handleEnrolApplications([
+                                        application.id,
+                                      ])
+                                    }
+                                    disabled={busy !== ""}
+                                  >
+                                    {busy === `enrol-${application.id}`
+                                      ? "Enrolling..."
+                                      : "Enroll"}
+                                  </button>
+                                ) : (
+                                  <span className="aw-muted-text">
+                                    Enrolled
+                                  </span>
+                                )}
+                              </td>
                             </tr>
-                          ))}
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="aw-panel">
+                <div className="aw-panel-header">
+                  <div>
+                    <h2>Currently enrolled students</h2>
+                    <p>
+                      All enrolled students for {selectedIntakeLabel}.
+                    </p>
+                  </div>
+
+                  <div className="aw-toolbar">
+                    <select
+                      aria-label="Filter enrolled students by intake"
+                      value={enrolmentIntakeId}
+                      onChange={(event) => {
+                        setEnrolmentIntakeId(event.target.value);
+                        setSelectedEnrolIds([]);
+                      }}
+                    >
+                      <option value="ALL">All intakes</option>
+                      {enrolmentIntakes.map((intake) => (
+                        <option key={intake.id} value={intake.id}>
+                          {intake.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {enrolledStudents.length === 0 ? (
+                  <EmptyState
+                    title="No enrolled students"
+                    description="Enrolled students for this intake will appear here once admitted applicants are enrolled."
+                  />
+                ) : (
+                  <div className="aw-table-wrap">
+                    <table className="aw-table">
+                      <thead>
+                        <tr>
+                          <th>Student No.</th>
+                          <th>Reference</th>
+                          <th>Student</th>
+                          <th>Programme</th>
+                          <th>Intake</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {enrolledStudents.map((application) => (
+                          <tr key={application.id}>
+                            <td className="aw-reference">
+                              {application.student?.studentNumber || "—"}
+                            </td>
+
+                            <td className="aw-reference">
+                              {application.reference}
+                            </td>
+
+                            <td>{applicantName(application)}</td>
+
+                            <td>
+                              {application.intakeProgram?.program?.name || "—"}
+                            </td>
+
+                            <td>{intakeName(application)}</td>
+
+                            <td>
+                              <StatusLabel status={application.status} />
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
