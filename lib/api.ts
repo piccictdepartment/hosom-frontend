@@ -76,6 +76,72 @@ export interface CourseInput {
   status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
 }
 
+export interface HopCourseRecord {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  credits: number;
+  status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+  hopProgramId: string | null;
+  referenceCourseId: string | null;
+  hopProgram?: {
+    id: string;
+    code: string;
+    name: string;
+  } | null;
+  referenceCourse?: {
+    id: string;
+    code: string;
+    title: string;
+  } | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface HopCourseInput {
+  code: string;
+  title: string;
+  description?: string | null;
+  credits?: number;
+  status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+  hopProgramId?: string | null;
+  referenceCourseId?: string | null;
+}
+
+export interface HopProgramRecord {
+  id: string;
+  code: string;
+  name: string;
+  awardType: string;
+  duration: string | null;
+  description: string | null;
+  isActive: boolean;
+  referenceProgramId: string | null;
+  referenceProgram?: {
+    id: string;
+    code: string;
+    name: string;
+  } | null;
+  courses?: HopCourseRecord[];
+  _count?: {
+    courses: number;
+    intakePrograms: number;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface HopProgramInput {
+  code: string;
+  name: string;
+  awardType: string;
+  duration?: string | null;
+  description?: string | null;
+  isActive?: boolean;
+  referenceProgramId?: string | null;
+}
+
 export interface CourseSummary {
   id: string;
   code: string;
@@ -546,133 +612,54 @@ export async function deleteCourse(id: string): Promise<void> {
   await apiRequest<void>(`/api/courses/${id}`, { method: 'DELETE' });
 }
 
-// ------------------------------------------------------
-// FEE STRUCTURES
-// ------------------------------------------------------
+export async function listHopPrograms(params?: { active?: boolean }): Promise<HopProgramRecord[]> {
+  const qs = params?.active !== undefined ? `?active=${String(params.active)}` : '';
+  const { data } = await apiRequest<HopProgramRecord[]>(`/api/hop-programs${qs}`);
+  return data;
+}
 
-function buildQueryString<T extends object>(filters: T): string {
-  const params = new URLSearchParams();
-
-  Object.entries(filters).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== '') {
-      params.set(key, String(value));
-    }
+export async function createHopProgram(input: HopProgramInput): Promise<HopProgramRecord> {
+  const { data } = await apiRequest<HopProgramRecord>('/api/hop-programs', {
+    method: 'POST',
+    body: input,
   });
-
-  const query = params.toString();
-  return query ? `?${query}` : '';
-}
-
-export async function listFeeStructures(
-  filters: FeeStructureListFilters = {},
-): Promise<FeeStructureRecord[]> {
-  const query = buildQueryString(filters);
-
-  const { data } = await apiRequest<FeeStructureRecord[]>(
-    `/api/payments/fee-structures${query}`,
-  );
-
   return data;
 }
 
-export async function getFeeStructure(id: string): Promise<FeeStructureRecord> {
-  const { data } = await apiRequest<FeeStructureRecord>(
-    `/api/payments/fee-structures/${encodeURIComponent(id)}`,
-  );
-
+export async function updateHopProgram(id: string, input: Partial<HopProgramInput>): Promise<HopProgramRecord> {
+  const { data } = await apiRequest<HopProgramRecord>(`/api/hop-programs/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
   return data;
 }
 
-export async function createFeeStructure(
-  input: FeeStructureInput,
-): Promise<FeeStructureRecord> {
-  const { data } = await apiRequest<FeeStructureRecord>(
-    '/api/payments/fee-structures',
-    {
-      method: 'POST',
-      body: input,
-    },
-  );
+export async function deleteHopProgram(id: string): Promise<void> {
+  await apiRequest<void>(`/api/hop-programs/${id}`, { method: 'DELETE' });
+}
 
+export async function listHopCourses(params?: { hopProgramId?: string }): Promise<HopCourseRecord[]> {
+  const qs = params?.hopProgramId ? `?hopProgramId=${encodeURIComponent(params.hopProgramId)}` : '';
+  const { data } = await apiRequest<HopCourseRecord[]>(`/api/hop-courses${qs}`);
   return data;
 }
 
-export async function updateFeeStructure(
-  id: string,
-  input: Partial<FeeStructureInput>,
-): Promise<FeeStructureRecord> {
-  const { data } = await apiRequest<FeeStructureRecord>(
-    `/api/payments/fee-structures/${encodeURIComponent(id)}`,
-    {
-      method: 'PATCH',
-      body: input,
-    },
-  );
-
+export async function createHopCourse(input: HopCourseInput): Promise<HopCourseRecord> {
+  const { data } = await apiRequest<HopCourseRecord>('/api/hop-courses', {
+    method: 'POST',
+    body: input,
+  });
   return data;
 }
 
-export async function deleteFeeStructure(id: string): Promise<void> {
-  await apiRequest<void>(
-    `/api/payments/fee-structures/${encodeURIComponent(id)}`,
-    { method: 'DELETE' },
-  );
-}
-
-export async function generateFeeAccounts(
-  feeStructureId: string,
-): Promise<GenerateFeeAccountsResult> {
-  const { data } = await apiRequest<GenerateFeeAccountsResult>(
-    `/api/payments/fee-structures/${encodeURIComponent(feeStructureId)}/generate-accounts`,
-    { method: 'POST' },
-  );
-
+export async function updateHopCourse(id: string, input: Partial<HopCourseInput>): Promise<HopCourseRecord> {
+  const { data } = await apiRequest<HopCourseRecord>(`/api/hop-courses/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
   return data;
 }
 
-// ------------------------------------------------------
-// STUDENT FEE ACCOUNTS
-// ------------------------------------------------------
-
-export async function listFeeAccounts(
-  filters: FeeAccountListFilters = {},
-): Promise<FeeAccountRecord[]> {
-  const query = buildQueryString(filters);
-
-  const { data } = await apiRequest<FeeAccountRecord[]>(
-    `/api/payments/fee-accounts${query}`,
-  );
-
-  return data;
-}
-
-// ------------------------------------------------------
-// FEE PAYMENTS AND RECEIPTS
-// ------------------------------------------------------
-
-export async function listFeePayments(
-  filters: FeePaymentListFilters = {},
-): Promise<FeePaymentRecord[]> {
-  const query = buildQueryString(filters);
-
-  const { data } = await apiRequest<FeePaymentRecord[]>(
-    `/api/payments${query}`,
-  );
-
-  return data;
-}
-
-export async function recordFeePayment(
-  accountId: string,
-  input: FeePaymentInput,
-): Promise<RecordFeePaymentResult> {
-  const { data } = await apiRequest<RecordFeePaymentResult>(
-    `/api/payments/fee-accounts/${encodeURIComponent(accountId)}/payments`,
-    {
-      method: 'POST',
-      body: input,
-    },
-  );
-
-  return data;
+export async function deleteHopCourse(id: string): Promise<void> {
+  await apiRequest<void>(`/api/hop-courses/${id}`, { method: 'DELETE' });
 }
