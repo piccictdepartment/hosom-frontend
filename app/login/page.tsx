@@ -1,42 +1,55 @@
+
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { Brand } from '@/components/site/brand';
 import { LoginForm } from '@/components/site/login-form';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 
 export const metadata: Metadata = {
-  title: 'Login | Portal Access',
-  description: 'Sign in to the Hope School of Ministry (HOSOM) e-learning and academic management portal.',
+  title: 'Login | HOSOM HELMS',
+  description:
+    'Sign in to the Hope School of Ministry e-learning and academic management portal.',
 };
 
 export default function LoginPage() {
   return (
-    <div className="login-page">
-      <div className="login-aside">
-        <Brand light />
-        <div>
-          <p className="eyebrow">HOSOM HELMS</p>
-          <h1>One place for every part of your learning journey.</h1>
-          <p>
-            Access the role-specific e-learning workspaces, academic administration, and student services portal.
-          </p>
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+      <div className="w-full max-w-md">
+        <div className="mb-8 flex justify-center">
+          <Brand />
         </div>
-        <Link href="/">← Back to homepage</Link>
-      </div>
-      <main className="login-main">
-        <Card className="login-card">
-          <CardHeader>
-            <p className="eyebrow">PORTAL ACCESS</p>
-            <CardTitle>Sign in to HOSOM HELMS</CardTitle>
-            <CardDescription>
-              Enter your HOSOM email and password to open your role-based workspace.
+
+        <Card className="w-full border border-slate-200 bg-white shadow-xl shadow-slate-200/50">
+          <CardHeader className="space-y-3 text-center">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">
+              HOSOM HELMS
+            </p>
+
+            <CardTitle className="text-2xl font-bold tracking-tight text-slate-900">
+              Welcome back
+            </CardTitle>
+
+            <CardDescription className="text-sm leading-6 text-slate-500">
+              Sign in with HOSOM 
             </CardDescription>
           </CardHeader>
+
           <CardContent>
             <LoginForm />
           </CardContent>
         </Card>
-      </main>
-    </div>
+
+        <p className="mt-6 text-center text-xs text-slate-500">
+          Hope School of Ministry (HOSOM)
+          <br />
+          Electronic Learning and Management System
+        </p>
+      </div>
+    </main>
   );
 }
