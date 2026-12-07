@@ -43,7 +43,7 @@ export const roles = {
   ] },
   'head-of-hosom': { label: 'Head of HOSOM', person: 'Head of HOSOM', id: 'HOSOM/HEAD/001', subtitle: 'School leadership', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
-    { label: 'LEADERSHIP', items: ['Reports', 'Requisitions', 'Operations', 'Events', 'Announcements'] },
+    { label: 'LEADERSHIP', items: ['Approvals', 'Reports', 'Requisitions', 'Operations', 'Events', 'Announcements'] },
   ] },
   director: { label: 'Director / Chancellor', person: 'Samuel Phiri', id: 'HOSOM/DIR/001', subtitle: 'Executive oversight', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },

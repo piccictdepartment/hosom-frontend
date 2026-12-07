@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { PortalSection } from '@/components/portal/portal-section';
+import { AdministrationRecordsView } from '@/components/portal/administration-records-view';
 
 export const metadata: Metadata = { title: 'Records · Administration' };
 
 export default function RecordsPage() {
-  return <PortalSection role="administration" section="Records" />;
+  return <AdministrationRecordsView />;
 }
