@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { PortalSection } from '@/components/portal/portal-section';
+import { AdministrationApprovalsSection } from '@/components/portal/administration-approvals-section';
 
-export const metadata: Metadata = { title: 'Approvals · Director' };
+export const metadata: Metadata = { title: 'Approvals · Director / Chancellor' };
 
 export default function ApprovalsPage() {
-  return <PortalSection role="director" section="Approvals" />;
+  return <AdministrationApprovalsSection roleLabel="Director / Chancellor" />;
 }
