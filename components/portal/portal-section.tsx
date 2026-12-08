@@ -121,6 +121,10 @@ export function PortalSection({
     return <StudentResults />;
   }
 
+  if (section === 'Fees Collection' || section === 'Fee Accounts') {
+    return <FeeAccountsWorkspace />;
+  }
+
   if (supportsLearningContent(role, section)) {
     return <LearningContent role={role} section={section} />;
   }
