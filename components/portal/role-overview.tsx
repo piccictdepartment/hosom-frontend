@@ -1,9 +1,17 @@
 'use client';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { courses, portalHref, roles, type RoleSlug } from '@/lib/demo-data';
 import { useWorkflows } from '@/components/providers/workflow-provider';
+import { listFeeAccounts, type FeeAccountRecord } from '@/lib/api';
 
-type Metric = { label: string; value: string | number; note: string; target: string };
+type Metric = {
+  label: string;
+  value: string | number;
+  note: string;
+  target: string;
+  tone?: 'info' | 'success' | 'warning' | 'danger';
+};
 type Quick = { title: string; detail: string; target: string };
 const money = (value: number) => `MWK ${value.toLocaleString('en-GB')}`;
 const roleCopy: Record<RoleSlug, { kicker: string; title: string; copy: string }> = {
@@ -121,7 +129,11 @@ function Metrics({ role, items }: { role: RoleSlug; items: Metric[] }) {
   return (
     <div className="ro-metrics">
       {items.map((item) => (
-        <Link key={item.label} href={portalHref(role, item.target)}>
+        <Link
+          className={item.tone ? `ro-metric-${item.tone}` : undefined}
+          key={item.label}
+          href={portalHref(role, item.target)}
+        >
           <span>{item.label}</span>
           <strong>{item.value}</strong>
           <small>{item.note}</small>
@@ -134,6 +146,35 @@ function Metrics({ role, items }: { role: RoleSlug; items: Metric[] }) {
 
 export function RoleOverview({ role }: { role: RoleSlug }) {
   const { state } = useWorkflows();
+  const [feeAccounts, setFeeAccounts] = useState<FeeAccountRecord[]>([]);
+  const [financeLoading, setFinanceLoading] = useState(role === 'finance');
+
+  useEffect(() => {
+    if (role !== 'finance') return;
+
+    let active = true;
+
+    async function loadFinanceOverview() {
+      setFinanceLoading(true);
+
+      try {
+        const accounts = await listFeeAccounts();
+        if (active) setFeeAccounts(accounts);
+      } catch {
+        // The overview remains usable even when finance records are temporarily unavailable.
+        if (active) setFeeAccounts([]);
+      } finally {
+        if (active) setFinanceLoading(false);
+      }
+    }
+
+    void loadFinanceOverview();
+
+    return () => {
+      active = false;
+    };
+  }, [role]);
+
   const copy = roleCopy[role];
   const studentBalance = Math.max(
     0,
@@ -145,6 +186,48 @@ export function RoleOverview({ role }: { role: RoleSlug }) {
   const pendingSubmissions = state.submissions.filter((s) => s.status === 'Submitted');
   const pendingCandidates = state.candidates.filter((c) => c.status === 'Submitted');
   const publishedAssessments = state.assessments.filter((a) => a.status === 'Published');
+  const financePayments = feeAccounts.flatMap((account) =>
+    account.payments.map((payment) => ({ account, payment })),
+  );
+  const confirmedFinancePayments = financePayments.filter(
+    ({ payment }) => payment.status === 'CONFIRMED',
+  );
+  const financeTotalDue = feeAccounts.reduce(
+    (total, account) => total + Number(account.amountDue || 0),
+    0,
+  );
+  const financeTotalCollected = confirmedFinancePayments.reduce(
+    (total, { payment }) => total + Number(payment.amount || 0),
+    0,
+  );
+  const financeTotalOutstanding = feeAccounts.reduce(
+    (total, account) => total + Number(account.balance || 0),
+    0,
+  );
+  const financeReceiptCount = confirmedFinancePayments.filter(
+    ({ payment }) => Boolean(payment.receipt),
+  ).length;
+  const hasOverdueFinanceAccount = feeAccounts.some(
+    (account) => account.status === 'OVERDUE',
+  );
+  const outstandingTone =
+    financeTotalOutstanding === 0
+      ? 'success'
+      : hasOverdueFinanceAccount
+        ? 'danger'
+        : 'warning';
+  const financeNote = financeLoading ? 'Loading finance records' : 'Live fee-account records';
+  const financeStudentName = (account: FeeAccountRecord) =>
+    [
+      account.student?.user?.firstName,
+      account.student?.user?.middleName,
+      account.student?.user?.surname,
+    ]
+      .filter(Boolean)
+      .join(' ') || account.student?.studentNumber || 'Student';
+  const outstandingAccounts = feeAccounts
+    .filter((account) => Number(account.balance || 0) > 0)
+    .sort((a, b) => Number(b.balance || 0) - Number(a.balance || 0));
   const metrics: Record<RoleSlug, Metric[]> = {
     student: [
       { label: 'Enrolled courses', value: '03', note: '2026 · Semester 2', target: 'My Courses' },
@@ -216,29 +299,31 @@ export function RoleOverview({ role }: { role: RoleSlug }) {
     finance: [
       {
         label: 'Fees charged',
-        value: 'MWK 125,000',
-        note: 'Sample student account',
+        value: money(financeTotalDue),
+        note: financeNote,
         target: 'Fee Accounts',
+        tone: 'info',
       },
       {
         label: 'Confirmed collections',
-        value: money(
-          state.payments.filter((p) => p.status === 'Confirmed').reduce((n, p) => n + p.amount, 0),
-        ),
-        note: 'Posted payments',
+        value: money(financeTotalCollected),
+        note: financeNote,
         target: 'Payments',
+        tone: 'success',
       },
       {
         label: 'Outstanding balance',
-        value: money(studentBalance),
-        note: 'Current sample account',
+        value: money(financeTotalOutstanding),
+        note: financeNote,
         target: 'Balances',
+        tone: outstandingTone,
       },
       {
         label: 'Issued receipts',
-        value: state.payments.filter((p) => p.status === 'Confirmed').length,
-        note: 'Confirmed transactions',
+        value: financeReceiptCount,
+        note: financeNote,
         target: 'Receipts',
+        tone: 'success',
       },
     ],
     administration: [
@@ -517,21 +602,29 @@ export function RoleOverview({ role }: { role: RoleSlug }) {
                 />
               ))
           ) : role === 'finance' ? (
-            state.payments.length ? (
-              state.payments
+            financePayments.length ? (
+              financePayments
+                .slice()
+                .sort(
+                  (a, b) =>
+                    new Date(b.payment.paidAt).getTime() -
+                    new Date(a.payment.paidAt).getTime(),
+                )
                 .slice(0, 4)
-                .map((p) => (
+                .map(({ account, payment }) => (
                   <LinkRow
-                    key={p.id}
-                    title={p.student}
-                    detail={`${p.id} · ${p.status}`}
+                    key={payment.id}
+                    title={financeStudentName(account)}
+                    detail={`${payment.reference || payment.id} · ${payment.status}`}
                     href={portalHref(role, 'Payments')}
-                    side={money(p.amount)}
+                    side={money(Number(payment.amount || 0))}
                   />
                 ))
             ) : (
               <p className="ro-empty">
-                No payment records yet. Try a sample payment from the Student portal.
+                {financeLoading
+                  ? 'Loading payment records…'
+                  : 'No payment records have been recorded yet.'}
               </p>
             )
           ) : (
@@ -593,12 +686,23 @@ export function RoleOverview({ role }: { role: RoleSlug }) {
                 />
               ))
           ) : role === 'finance' ? (
-            <LinkRow
-              title="Thoko Banda"
-              detail="2026 · Semester 2 fee balance"
-              href={portalHref(role, 'Balances')}
-              side={money(studentBalance)}
-            />
+            outstandingAccounts.length ? (
+              outstandingAccounts.slice(0, 3).map((account) => (
+                <LinkRow
+                  key={account.id}
+                  title={financeStudentName(account)}
+                  detail={`${account.feeStructure?.name || 'Fee account'} · ${account.student?.studentNumber || 'Student'}`}
+                  href={portalHref(role, 'Balances')}
+                  side={money(Number(account.balance || 0))}
+                />
+              ))
+            ) : (
+              <p className="ro-empty">
+                {financeLoading
+                  ? 'Loading outstanding accounts…'
+                  : 'No outstanding fee accounts.'}
+              </p>
+            )
           ) : (
             metrics[role]
               .slice(0, 3)

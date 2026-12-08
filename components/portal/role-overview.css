@@ -117,6 +117,26 @@
   box-shadow: 0 7px 20px #143c6810;
 }
 
+.ro-metrics>a.ro-metric-info {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.ro-metrics>a.ro-metric-success {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.ro-metrics>a.ro-metric-warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.ro-metrics>a.ro-metric-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
 .ro-metrics span, .ro-metrics small, .ro-metrics strong {
   display: block;
 }
@@ -131,6 +151,18 @@
   color: #143b6a;
   margin: 10px 0 7px;
 }
+
+.ro-metrics>a.ro-metric-info strong,
+.ro-metrics>a.ro-metric-info i { color: #1d4ed8; }
+
+.ro-metrics>a.ro-metric-success strong,
+.ro-metrics>a.ro-metric-success i { color: #15803d; }
+
+.ro-metrics>a.ro-metric-warning strong,
+.ro-metrics>a.ro-metric-warning i { color: #b45309; }
+
+.ro-metrics>a.ro-metric-danger strong,
+.ro-metrics>a.ro-metric-danger i { color: #b91c1c; }
 
 .ro-metrics small {
   font-size: 10px;
