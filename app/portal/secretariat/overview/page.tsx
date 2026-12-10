@@ -1,8 +1,5 @@
-import type { Metadata } from 'next';
-import { PortalSection } from '@/components/portal/portal-section';
-
-export const metadata: Metadata = { title: 'Overview · Secretariat' };
+import { redirect } from 'next/navigation';
 
 export default function OverviewPage() {
-  return <PortalSection role="secretariat" section="Overview" />;
+  redirect('/portal/secretariat/dashboard');
 }

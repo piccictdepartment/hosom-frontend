@@ -4,7 +4,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { courses, roles, type RoleSlug } from '@/lib/demo-data';
 import { useWorkflows } from '@/components/providers/workflow-provider';
-import type { Assessment, CandidateStatus, Notice, Requisition } from '@/lib/workflows';
+import type { Assessment, CandidateStatus, Notice } from '@/lib/workflows';
 import {
   listFeeAccounts,
   type FeeAccountRecord,
@@ -108,14 +108,9 @@ export function WorkflowWorkspace({ role, section }: { role: RoleSlug; section: 
         'Receipts',
         'Receipts & Balances',
         'Fee Accounts',
-        'Fees Collection',
         'Balances',
       ].includes(section) ? (
         <FinanceWorkflow role={role} section={section} />
-      ) : null}
-
-      {['Requisition', 'Requisitions'].includes(section) ? (
-        <RequisitionWorkflow role={role} />
       ) : null}
 
       {['Announcements', 'Course Announcements', 'Notifications'].includes(section) ? (
@@ -908,9 +903,7 @@ function FinanceWorkflow({ role, section }: { role: RoleSlug; section: string })
           <h2 className="flow-list-title">
             {section === 'Receipts'
               ? 'Confirmed receipts'
-              : section === 'Fees Collection'
-                ? 'Fees collection register'
-                : 'Payment activity'}
+              : 'Payment activity'}
           </h2>
 
           {state.payments.filter((p) =>
@@ -1261,131 +1254,6 @@ Programme: {account.student?.program || '—'}                          </p>
           )}
         </>
       )}
-    </>
-  );
-}
-
-function RequisitionWorkflow({ role }: { role: RoleSlug }) {
-  const { state, dispatch } = useWorkflows();
-  const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
-
-  const canCreate = ['administration', 'secretariat'].includes(role);
-
-  function next(row: Requisition): { label: string; status: Requisition['status'] } | null {
-    if (canCreate && ['Draft', 'Returned'].includes(row.status))
-      return { label: 'Submit for review', status: 'Submitted' };
-
-    if (role === 'head-of-hosom' && row.status === 'Submitted')
-      return { label: 'Forward to Director', status: 'Forwarded' };
-
-    if (role === 'director' && row.status === 'Forwarded')
-      return { label: 'Approve', status: 'Approved' };
-
-    if (role === 'finance' && row.status === 'Approved')
-      return { label: 'Initiate sample payment', status: 'Payment initiated' };
-
-    return null;
-  }
-
-  return (
-    <>
-      <WorkflowIntro
-        title="Requisition review"
-        detail="Requests pass from Administration or Secretariat to Head of HOSOM, Director and Finance."
-        step="INSTITUTIONAL APPROVALS"
-      />
-
-      {canCreate && (
-        <form
-          className="flow-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-
-            if (title.trim() && Number(amount) > 0) {
-              dispatch({
-                type: 'requisition/add',
-                title: title.trim(),
-                amount: Number(amount),
-                requester: roles[role].label,
-              });
-
-              setTitle('');
-              setAmount('');
-            }
-          }}
-        >
-          <h3>New requisition</h3>
-
-          <div className="flow-fields">
-            <label className="flow-field">
-              Purpose
-              <input
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Resource or service needed"
-              />
-            </label>
-
-            <label className="flow-field">
-              Total (MWK)
-              <input
-                type="number"
-                required
-                min="1"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <FormButton>Submit requisition</FormButton>
-        </form>
-      )}
-
-      <div className="flow-list">
-        {state.requisitions.map((row) => {
-          const action = next(row);
-
-          return (
-            <article className="flow-item" key={row.id}>
-              <div className="flow-item-main">
-                <span className="flow-reference">
-                  {row.id} · {row.requester}
-                </span>
-                <h3>{row.title}</h3>
-                <p>{money(row.amount)}</p>
-              </div>
-
-              <Status value={row.status} />
-
-              {action && (
-                <button
-                  className="flow-button"
-                  onClick={() =>
-                    dispatch({ type: 'requisition/status', id: row.id, status: action.status })
-                  }
-                >
-                  {action.label}
-                </button>
-              )}
-
-              {['head-of-hosom', 'director'].includes(role) &&
-                ['Submitted', 'Forwarded'].includes(row.status) && (
-                  <button
-                    className="flow-outline"
-                    onClick={() =>
-                      dispatch({ type: 'requisition/status', id: row.id, status: 'Returned' })
-                    }
-                  >
-                    Return
-                  </button>
-                )}
-            </article>
-          );
-        })}
-      </div>
     </>
   );
 }

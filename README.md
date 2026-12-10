@@ -12,7 +12,7 @@ Next.js frontend for the Hope School of Ministry E-Learning and Academic Managem
 
 ## Demo workspaces and integration status
 
-Credential-free demo access remains available for reviewing the interface. Those demo workspaces use illustrative records and in-memory React state. They are not authenticated server sessions and do not persist records to MySQL. The portal screens for student registration, programme/course administration, enrolment, materials, assignments, finance, results, announcements and reports still need to be connected domain-by-domain to the backend APIs. Do not use demo mode for real institutional records or treat demo role routes as access control.
+Credential-free demo access remains available for reviewing the interface. Those demo workspaces use illustrative records and in-memory React state. They are not authenticated server sessions and do not persist records to MySQL. The authenticated admissions workspaces connect applications, selection batches, approvals, final admission processing and enrolment to the backend API. Other portal screens for student registration, programme/course administration, materials, assignments, finance, results, announcements and reports still need to be connected domain-by-domain. Do not use demo mode for real institutional records or treat demo role routes as access control.
 
 ## Interface structure
 

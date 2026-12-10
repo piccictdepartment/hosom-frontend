@@ -15,7 +15,7 @@ export function supportsWorkflow(role: RoleSlug, section: string) {
   }
 
   if (['Requisitions', 'Requisition'].includes(section)) {
-    return true;
+    return ['secretariat', 'finance', 'administration', 'director', 'system-admin'].includes(role);
   }
 
   if (

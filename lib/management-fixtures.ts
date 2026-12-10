@@ -522,32 +522,6 @@ const financeDocs = [
     ['Status', 'Available'],
   ),
 ];
-const secretariatDocs = [
-  row(
-    ['Reference', 'SEC-DOC-021'],
-    ['Document', 'Admissions selection list'],
-    ['Category', 'Admissions'],
-    ['Owner', 'Secretariat'],
-    ['Period', '2026 · Semester 2'],
-    ['Status', 'For review'],
-  ),
-  row(
-    ['Reference', 'SEC-DOC-019'],
-    ['Document', 'Student registry extract'],
-    ['Category', 'Registry'],
-    ['Owner', 'Secretariat'],
-    ['Period', '2026 · Semester 2'],
-    ['Status', 'Available'],
-  ),
-  row(
-    ['Reference', 'SEC-DOC-017'],
-    ['Document', 'Enrolment cohort register'],
-    ['Category', 'Enrolment'],
-    ['Owner', 'Secretariat'],
-    ['Period', '2026 · Semester 2'],
-    ['Status', 'Available'],
-  ),
-];
 const operationalEvents = [
   row(
     ['Event', 'Academic planning meeting'],
@@ -667,57 +641,6 @@ export function managementSpec(role: RoleSlug, section: string, state: WorkflowS
           },
         ],
         { tableTitle: 'Student and candidate register', variant: 'directory' },
-      );
-    if (section === 'Documents')
-      return page(
-        'SECRETARIAT ARCHIVE',
-        'Documents',
-        'Manage admissions lists, student registry extracts and enrolment records.',
-        secretariatDocs,
-        [
-          metric('Document categories', 3, 'Admissions, registry, enrolment'),
-          metric('Current period', '2026 S2', 'Semester register'),
-          metric('Records to review', 1, 'Selection list'),
-        ],
-        [
-          {
-            title: 'Admissions lists',
-            detail:
-              'Selections, admissions and approvals remain traceable through the academic handoff.',
-          },
-          {
-            title: 'Student archive',
-            detail: 'Verified student and enrolment records are grouped by academic period.',
-          },
-        ],
-        { tableTitle: 'Secretariat document register' },
-      );
-    if (section === 'Reports')
-      return page(
-        'STUDENT ADMINISTRATION',
-        'Secretariat Reports',
-        'Review application, admission, enrolment and student record activity.',
-        reportRows.filter((r) => ['Secretariat', 'Academics'].includes(r.Area)),
-        [
-          metric('Applications', state.candidates.length, 'Current demo intake'),
-          metric(
-            'Published admissions',
-            state.candidates.filter((c) => ['Published', 'Enrolled'].includes(c.status)).length,
-            'Ready for enrolment or enrolled',
-          ),
-          metric('Enrolled', enrolledCount, 'Current demo cohort'),
-        ],
-        [
-          {
-            title: 'Admissions pipeline',
-            detail: 'Submitted → selected → admitted → academic approval → published → enrolled.',
-          },
-          {
-            title: 'Registry quality',
-            detail: 'Review duplicate identities, required documents and programme placement.',
-          },
-        ],
-        { tableTitle: 'Available Secretariat reports', variant: 'analytics' },
       );
   }
   if (role === 'finance') {

@@ -38,9 +38,7 @@ export const initialWorkflowState: WorkflowState = {
   studentProfileRequests: [],
   studentEnrollmentRequests: [],
   payments: [],
-  requisitions: [
-    { id: 'REQ-101', title: 'Learning resource equipment', amount: 250000, requester: 'Administration', status: 'Submitted' },
-  ],
+  requisitions: [],
   events: [
     { id: 'EV-101', title: 'Semester academic review meeting', date: '2026-11-26T09:00', location: 'HOSOM conference room', audience: 'Staff', author: 'Academic office' },
     { id: 'EV-102', title: 'Student orientation and support', date: '2026-12-02T14:00', location: 'Online classroom', audience: 'All', author: 'Secretariat' },
@@ -69,8 +67,6 @@ export type WorkflowAction =
   | { type: 'payment/add'; amount: number; method: string }
   | { type: 'payment/demo-confirmed'; payment: Payment }
   | { type: 'payment/confirm'; id: string }
-  | { type: 'requisition/add'; title: string; amount: number; requester: string }
-  | { type: 'requisition/status'; id: string; status: Requisition['status'] }
   | { type: 'notice/add'; title: string; body: string; audience: string; author: string }
   | { type: 'event/add'; title: string; date: string; location: string; audience: string; author: string; body?: string; spoc?: string }
   | { type: 'reset' };
@@ -96,8 +92,6 @@ export function workflowReducer(state: WorkflowState, action: WorkflowAction): W
     case 'payment/add': return { ...state, payments: [{ id: nextId('PAY', state.payments.length), student: 'Thoko Banda', amount: action.amount, method: action.method, status: 'Pending' }, ...state.payments] };
     case 'payment/demo-confirmed': return { ...state, payments: [action.payment, ...state.payments] };
     case 'payment/confirm': return { ...state, payments: state.payments.map(row => row.id === action.id ? { ...row, status: 'Confirmed' } : row) };
-    case 'requisition/add': return { ...state, requisitions: [{ id: nextId('REQ', state.requisitions.length), title: action.title, amount: action.amount, requester: action.requester, status: 'Submitted' }, ...state.requisitions] };
-    case 'requisition/status': return { ...state, requisitions: state.requisitions.map(row => row.id === action.id ? { ...row, status: action.status } : row) };
     case 'event/add': return { ...state, events: [{ id: nextId('EV', state.events.length), title: action.title, date: action.date, location: action.location, audience: action.audience, author: action.author, body: action.body, spoc: action.spoc }, ...state.events] };
     case 'notice/add': return { ...state, notices: [{ id: nextId('NO', state.notices.length), title: action.title, body: action.body, audience: action.audience, author: action.author }, ...state.notices] };
     case 'reset': return initialWorkflowState;
