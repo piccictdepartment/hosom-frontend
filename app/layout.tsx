@@ -24,6 +24,7 @@ import '@/components/lecturer/lecturer-courses.css';
 import '@/components/lecturer/lecturer-materials.css';
 import '@/components/lecturer/lecturer-pages.css';
 import '@/components/portal/events-workspace.css';
+import '@/components/portal/connected-workspaces.css';
 
 export const metadata: Metadata = { title: { default: 'HOSOM | Hope School of Ministry', template: '%s | HOSOM' }, description: 'Hope School of Ministry e-learning and academic management interface.' };
 

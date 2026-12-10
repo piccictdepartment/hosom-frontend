@@ -523,3 +523,1065 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.fee-accounts-dashboard {
+  max-width: 1440px;
+  color: #102b50;
+}
+
+.fee-accounts-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.fee-accounts-title {
+  display: flex;
+  min-width: 260px;
+  align-items: center;
+  gap: 14px;
+}
+
+.fee-accounts-title-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  place-items: center;
+  border-radius: 12px;
+  color: #1768ce;
+  background: #e9f1ff;
+}
+
+.fee-accounts-title-icon svg {
+  width: 29px;
+  height: 29px;
+}
+
+.fee-accounts-title h1 {
+  margin: 0 0 5px;
+  color: #0c2348;
+  font: 600 clamp(26px, 2.6vw, 37px) var(--font-display);
+}
+
+.fee-accounts-title p:last-child {
+  margin: 0;
+  color: #71849e;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.fee-accounts-header-actions {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fee-year-filter {
+  display: grid;
+  gap: 5px;
+  color: #637a96;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.fee-year-filter select {
+  min-width: 165px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #dce5f1;
+  border-radius: 7px;
+  color: #18395f;
+  background: #fff;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fee-header-button,
+.fee-refresh-button,
+.fee-search-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fee-header-primary,
+.fee-search-button {
+  color: #fff;
+  background: #164c8a;
+}
+
+.fee-header-primary:hover,
+.fee-search-button:hover {
+  background: #0d3d74;
+}
+
+.fee-header-secondary,
+.fee-refresh-button {
+  color: #244e78;
+  border-color: #ccdaea;
+  background: #fff;
+}
+
+.fee-header-secondary:hover,
+.fee-refresh-button:hover {
+  border-color: #8caed2;
+  background: #f5f9fe;
+}
+
+.fee-header-button:disabled,
+.fee-refresh-button:disabled,
+.fee-search-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.fee-account-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.fee-account-metric {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 104px;
+  align-items: flex-start;
+  gap: 11px;
+  overflow: hidden;
+  padding: 15px 14px;
+  border: 1px solid var(--metric-border);
+  border-radius: 11px;
+  background: var(--metric-bg);
+}
+
+.fee-account-metric::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  content: "";
+  background: var(--metric-color);
+}
+
+.fee-account-metric > span {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  flex: 0 0 43px;
+  place-items: center;
+  border-radius: 13px;
+  color: var(--metric-color);
+  background: var(--metric-icon-bg);
+}
+
+.fee-account-metric > span svg {
+  width: 22px;
+  height: 22px;
+}
+
+.fee-account-metric > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.fee-account-metric small {
+  color: #233d5b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.fee-account-metric strong {
+  overflow: hidden;
+  color: var(--metric-color);
+  font: 700 clamp(16px, 1.55vw, 22px) var(--font-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fee-account-metric em {
+  color: #7d8fa4;
+  font-size: 9px;
+  font-style: normal;
+  line-height: 1.4;
+}
+
+.fee-metric-blue {
+  --metric-color: #1d68c9;
+  --metric-bg: #f6f9ff;
+  --metric-border: #d7e5fb;
+  --metric-icon-bg: #e4efff;
+}
+
+.fee-metric-green {
+  --metric-color: #13975a;
+  --metric-bg: #f1fbf5;
+  --metric-border: #d7f0e2;
+  --metric-icon-bg: #dbf5e6;
+}
+
+.fee-metric-orange {
+  --metric-color: #db8617;
+  --metric-bg: #fff9f0;
+  --metric-border: #f6e5cb;
+  --metric-icon-bg: #ffefd7;
+}
+
+.fee-metric-purple {
+  --metric-color: #8251d4;
+  --metric-bg: #faf7ff;
+  --metric-border: #e9ddfb;
+  --metric-icon-bg: #eee5ff;
+}
+
+.fee-account-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+  gap: 13px;
+  margin-bottom: 14px;
+}
+
+.fee-account-panel {
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid #e1e9f2;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 7px 22px rgb(22 53 89 / 5%);
+}
+
+.fee-account-panel-heading {
+  display: flex;
+  min-height: 35px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.fee-account-panel-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  color: #122e54;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.fee-account-panel-heading h2 svg {
+  width: 17px;
+  height: 17px;
+  color: #1d64c4;
+  stroke-width: 2.6;
+}
+
+.fee-account-panel-heading p {
+  margin: 0;
+  color: #8797aa;
+  font-size: 9px;
+}
+
+.fee-account-trend-ranges {
+  display: flex;
+  flex: 0 0 auto;
+  padding: 3px;
+  border: 1px solid #e6ecf4;
+  border-radius: 20px;
+  background: #f7f9fc;
+}
+
+.fee-account-trend-ranges button {
+  min-width: 37px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 16px;
+  color: #6f8095;
+  background: transparent;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fee-account-trend-ranges button.active {
+  color: #fff;
+  background: #123d75;
+  box-shadow: 0 2px 6px rgb(18 61 117 / 20%);
+}
+
+.fee-account-chart {
+  width: 100%;
+  min-height: 182px;
+}
+
+.fee-account-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.fee-account-chart line {
+  stroke: #e4ebf3;
+  stroke-width: 1;
+}
+
+.fee-account-chart text {
+  fill: #637b97;
+  font-family: inherit;
+  font-size: 10px;
+}
+
+.fee-account-chart text.fee-account-chart-month {
+  fill: #284766;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fee-account-chart .fee-account-chart-area {
+  fill: url(#fee-collection-fill);
+}
+
+.fee-account-chart .fee-account-chart-line {
+  fill: none;
+  stroke: #1762c8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.fee-account-chart circle {
+  fill: #fff;
+  stroke: #1762c8;
+  stroke-width: 3;
+}
+
+.fee-account-chart-empty {
+  display: grid;
+  min-height: 182px;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  color: #8496a8;
+  font-size: 10px;
+  text-align: center;
+}
+
+.fee-account-chart-empty svg {
+  width: 30px;
+  height: 30px;
+  color: #a9bfd8;
+}
+
+.fee-quick-action-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 1px;
+}
+
+.fee-quick-action-grid button {
+  display: grid;
+  min-height: 106px;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 9px 5px;
+  border: 1px solid #e6edf5;
+  border-radius: 9px;
+  color: #264362;
+  background: #f8fafd;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+
+.fee-quick-action-grid button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 14px rgb(22 53 89 / 10%);
+}
+
+.fee-quick-action-grid button:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+.fee-quick-action-grid button > span:first-child {
+  display: grid;
+  width: 39px;
+  height: 39px;
+  place-items: center;
+  border-radius: 10px;
+}
+
+.fee-quick-action-grid svg {
+  width: 21px;
+  height: 21px;
+}
+
+.quick-tone-blue {
+  color: #1764c5;
+  background: #e5efff;
+}
+
+.quick-tone-green {
+  color: #1ca365;
+  background: #e5f7ed;
+}
+
+.quick-tone-purple {
+  color: #8154d2;
+  background: #f0eaff;
+}
+
+.quick-tone-orange {
+  color: #e98921;
+  background: #fff1e0;
+}
+
+.fee-account-register-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.15fr) minmax(255px, .85fr);
+  align-items: start;
+  gap: 13px;
+  margin-bottom: 18px;
+}
+
+.fee-account-register {
+  padding: 16px 15px 12px;
+  scroll-margin-top: 18px;
+}
+
+.fee-register-heading {
+  align-items: center;
+}
+
+.fee-refresh-button {
+  min-height: 31px;
+  padding: 6px 10px;
+}
+
+.fee-account-filters {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.4fr) minmax(120px, .9fr) minmax(120px, .8fr) minmax(135px, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.fee-account-filters label,
+.fee-account-filters select {
+  min-width: 0;
+  width: 100%;
+}
+
+.fee-account-filters select,
+.fee-search-box {
+  height: 34px;
+  border: 1px solid #dce5f1;
+  border-radius: 7px;
+  color: #315374;
+  background: #fff;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.fee-account-filters select {
+  padding: 0 8px;
+}
+
+.fee-search-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  color: #7a8ea4;
+}
+
+.fee-search-box svg {
+  flex: 0 0 auto;
+}
+
+.fee-search-box input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: #244464;
+  background: transparent;
+  font-size: 10px;
+}
+
+.fee-search-box:focus-within,
+.fee-account-filters select:focus {
+  border-color: #6ba2e3;
+  box-shadow: 0 0 0 2px rgb(65 131 203 / 12%);
+}
+
+.fee-search-button {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+}
+
+.fee-account-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.fee-account-table {
+  width: 100%;
+  min-width: 790px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.fee-account-table th {
+  padding: 9px 7px;
+  color: #445a75;
+  background: #f2f6fc;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fee-account-table th:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.fee-account-table th:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.fee-account-table td {
+  padding: 9px 7px;
+  border-bottom: 1px solid #edf1f6;
+  color: #294762;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.fee-account-table td:nth-child(2) {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fee-account-table td:nth-child(2) strong,
+.fee-account-table td:nth-child(2) small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fee-account-table td:nth-child(2) strong {
+  color: #203d5d;
+  font-size: 9px;
+}
+
+.fee-account-table td:nth-child(2) small {
+  margin-top: 3px;
+  color: #8293a7;
+  font-size: 8px;
+}
+
+.fee-account-table td:nth-child(4),
+.fee-account-table td:nth-child(5),
+.fee-account-table td:nth-child(6) {
+  color: #17385d;
+  font-weight: 650;
+}
+
+.fee-account-table .fee-balance-due {
+  color: #1c5a9e;
+}
+
+.fee-account-table .fee-balance-paid {
+  color: #218353;
+}
+
+.fee-account-table .flow-status {
+  padding: 4px 8px;
+  font-size: 8px;
+}
+
+.fee-row-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.fee-row-actions button {
+  min-width: 37px;
+  padding: 4px 7px;
+  border: 1px solid #d9e7fa;
+  border-radius: 14px;
+  color: #145bc0;
+  background: #eef5ff;
+  font-size: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fee-row-actions button:last-child {
+  color: #fff;
+  border-color: #1d62bb;
+  background: #1d62bb;
+}
+
+.fee-row-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.fee-table-empty {
+  padding: 29px 12px !important;
+  color: #8596a9 !important;
+  text-align: center;
+}
+
+.fee-account-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0 0;
+  color: #71849b;
+  font-size: 9px;
+}
+
+.fee-account-pagination {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.fee-account-pagination button {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid #dce6f1;
+  border-radius: 6px;
+  color: #315b83;
+  background: #fff;
+  cursor: pointer;
+}
+
+.fee-account-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.fee-account-pagination span {
+  min-width: 64px;
+  text-align: center;
+}
+
+.fee-account-detail-row td {
+  padding: 0 !important;
+  background: #f8fafe;
+}
+
+.fee-account-detail {
+  padding: 14px;
+  white-space: normal;
+}
+
+.fee-account-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.fee-account-detail-summary span,
+.fee-payment-history-row > span:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.fee-account-detail-summary small,
+.fee-payment-history-row small {
+  color: #8797aa;
+  font-size: 8px;
+}
+
+.fee-account-detail-summary strong,
+.fee-payment-history-row strong {
+  color: #294762;
+  font-size: 9px;
+}
+
+.fee-account-detail h3 {
+  margin: 0 0 8px;
+  color: #16395f;
+  font-size: 10px;
+}
+
+.fee-account-detail > p {
+  color: #8192a3;
+  font-size: 9px;
+}
+
+.fee-payment-history-list {
+  display: grid;
+}
+
+.fee-payment-history-row {
+  display: grid;
+  grid-template-columns: minmax(130px, .8fr) minmax(100px, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid #e4ebf3;
+  color: #526a84;
+  font-size: 9px;
+}
+
+.fee-payment-history-status {
+  padding: 4px 7px;
+  border-radius: 20px;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.fee-payment-history-status.status-confirmed {
+  color: #13784c;
+  background: #e1f6eb;
+}
+
+.fee-payment-history-status.status-pending {
+  color: #ae6a12;
+  background: #fff1d9;
+}
+
+.fee-payment-history-status.status-reversed {
+  color: #ad3b45;
+  background: #fce8e9;
+}
+
+.fee-payment-history-row button {
+  padding: 5px 8px;
+  border: 1px solid #d5e3f2;
+  border-radius: 6px;
+  color: #2f5e8a;
+  background: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fee-account-alerts {
+  padding: 0;
+  overflow: hidden;
+}
+
+.fee-account-alerts-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  color: #fff;
+  background: linear-gradient(110deg, #123f7a, #1d5ca7);
+}
+
+.fee-account-alerts-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+
+.fee-account-alerts-heading h2 svg {
+  width: 15px;
+  height: 15px;
+}
+
+.fee-account-alerts-heading span {
+  color: #d3e2f6;
+  font-size: 8px;
+}
+
+.fee-account-alerts-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  color: #fff;
+  background: transparent;
+  font-size: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fee-alert-list {
+  display: grid;
+  padding: 2px 12px;
+}
+
+.fee-alert-list > button {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 1px;
+  border: 0;
+  border-bottom: 1px solid #edf1f6;
+  color: #314b69;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fee-alert-list > button:last-child {
+  border-bottom: 0;
+}
+
+.fee-alert-list > button > span:nth-child(2) {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.fee-alert-list strong {
+  overflow: hidden;
+  color: #263f5e;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fee-alert-list small {
+  color: #8596a9;
+  font-size: 8px;
+}
+
+.fee-alert-symbol {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.fee-alert-symbol svg {
+  width: 12px;
+  height: 12px;
+}
+
+.alert-danger {
+  color: #d4474e;
+  background: #fdebed;
+}
+
+.alert-info {
+  color: #2175db;
+  background: #e7f1ff;
+}
+
+.alert-warning {
+  color: #e28b1e;
+  background: #fff1db;
+}
+
+.alert-success {
+  color: #1a9b5b;
+  background: #e5f7ed;
+}
+
+.fee-alert-view {
+  color: #145bc0;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.fee-alert-empty {
+  display: flex;
+  min-height: 140px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #8192a3;
+  font-size: 9px;
+}
+
+.fee-alert-empty svg {
+  width: 16px;
+  height: 16px;
+  color: #39a36e;
+}
+
+.fee-alert-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0 12px 12px;
+  padding: 9px;
+  border: 1px solid #d9e8fb;
+  border-radius: 7px;
+  color: #456a94;
+  background: #f2f7ff;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.fee-alert-note svg {
+  flex: 0 0 auto;
+  color: #2874d0;
+}
+
+#fee-structure-form,
+#fee-generation-form,
+#fee-payment-form,
+#fee-structures,
+#enrolled-students {
+  scroll-margin-top: 18px;
+}
+
+@media (max-width: 1180px) {
+  .fee-accounts-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .fee-accounts-header-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 980px) {
+  .fee-account-overview-grid,
+  .fee-account-register-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .fee-account-alerts {
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 850px) {
+  .fee-account-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fee-account-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fee-search-box {
+    grid-column: 1 / -1;
+  }
+
+  .fee-search-button {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 600px) {
+  .fee-accounts-header-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fee-year-filter {
+    grid-column: 1 / -1;
+  }
+
+  .fee-year-filter select,
+  .fee-header-button {
+    width: 100%;
+  }
+
+  .fee-account-metrics {
+    gap: 8px;
+  }
+
+  .fee-account-metric {
+    min-height: 92px;
+    gap: 8px;
+    padding: 12px 9px;
+  }
+
+  .fee-account-metric > span {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+
+  .fee-account-metric > span svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .fee-account-metric strong {
+    font-size: 14px;
+  }
+
+  .fee-account-panel {
+    padding: 13px;
+  }
+
+  .fee-account-alerts {
+    padding: 0;
+  }
+
+  .fee-account-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .fee-search-box,
+  .fee-search-button {
+    grid-column: auto;
+  }
+
+  .fee-account-table-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .fee-account-detail-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fee-payment-history-row {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+@media (max-width: 400px) {
+  .fee-account-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .fee-account-metric {
+    min-height: 76px;
+  }
+}

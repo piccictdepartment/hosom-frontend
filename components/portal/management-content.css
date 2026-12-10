@@ -261,6 +261,126 @@
   text-decoration: underline;
 }
 
+.student-record-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.student-record-actions select {
+  max-width: 135px;
+  min-height: 31px;
+  padding: 5px 7px;
+  border: 1px solid #dce5ef;
+  border-radius: 5px;
+  color: #426080;
+  background: #fff;
+  font-size: 10px;
+}
+
+.student-directory-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-top: 1px solid #edf1f6;
+  color: #71869d;
+  font-size: 11px;
+}
+
+.student-directory-pagination > div {
+  display: flex;
+  gap: 7px;
+}
+
+.profile-image-panel {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.profile-image-preview,
+.profile-image-preview img {
+  width: 88px;
+  height: 88px;
+  flex: 0 0 88px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.profile-image-preview {
+  display: grid;
+  place-items: center;
+  color: #164c8a;
+  background: #e7eff8;
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.profile-image-preview img {
+  object-fit: cover;
+}
+
+.profile-image-panel h2 {
+  margin: 0 0 4px;
+  color: #16395f;
+  font-size: 16px;
+}
+
+.profile-image-panel p {
+  margin: 0 0 12px;
+  color: #8193a7;
+  font-size: 11px;
+}
+
+.profile-image-upload {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  cursor: pointer;
+}
+
+.profile-image-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.profile-custom-details {
+  padding-top: 15px;
+  border-top: 1px solid #e8eef5;
+}
+
+.profile-custom-details .connected-panel-heading {
+  margin-bottom: 12px;
+}
+
+.profile-field-readonly {
+  color: #708198 !important;
+  border-color: #e4eaf1 !important;
+  background: #f4f7fa !important;
+  cursor: not-allowed;
+}
+
+.profile-detail-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.profile-detail-locked {
+  align-self: center;
+  color: #8293a5;
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .mc-empty {
   text-align: center;
   color: #8297ad;
@@ -406,6 +526,10 @@
   .mc-filters input, .mc-filters select {
     width: 100%;
     max-width: none;
+  }
+
+  .profile-detail-row {
+    grid-template-columns: 1fr;
   }
 
   .mc-dialog {

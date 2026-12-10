@@ -1,6 +1,26 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  BarChart3,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  CreditCard,
+  Download,
+  Eye,
+  FilePlus,
+  Plus,
+  RefreshCw,
+  Search,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { portalHref } from '@/lib/demo-data';
 import {
   createFeeStructure,
   deleteFeeStructure,
@@ -9,11 +29,13 @@ import {
   listFeeAccounts,
   listFeeStructures,
   listPrograms,
+  listStudents,
   recordFeePayment,
   updateFeeStructure,
   type AcademicPeriodRecord,
   type FeeAccountRecord,
   type FeeAccountStatus,
+  type FeeCategory,
   type FeePaymentInput,
   type FeePaymentMethod,
   type FeePaymentRecord,
@@ -22,7 +44,11 @@ import {
   type FeeStructureStatus,
   type GenerateFeeAccountsResult,
   type ProgramRecord,
+  type StudentRecord,
 } from '@/lib/api';
+import { listRequisitions } from '@/lib/requisitions-api';
+
+type AccountTrendRange = '6M' | '12M' | 'ALL';
 
 const money = (value: number | string) =>
   `MWK ${Number(value || 0).toLocaleString('en-GB', {
@@ -58,6 +84,11 @@ const dateInputValue = (value: string | null | undefined) => {
   return `${year}-${month}-${day}`;
 };
 
+const compactMoney = (value: number) => `MK ${new Intl.NumberFormat('en-MW', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+}).format(value)}`;
+
 const dateTimeInputValue = () => {
   const now = new Date();
   const offset = now.getTimezoneOffset();
@@ -71,6 +102,15 @@ const paymentMethodLabels: Record<FeePaymentMethod, string> = {
   BANK_TRANSFER: 'Bank Transfer',
   AIRTEL_MONEY: 'Airtel Money',
   TNM_MPAMBA: 'TNM Mpamba',
+  OTHER: 'Other',
+};
+
+const feeCategoryLabels: Record<FeeCategory, string> = {
+  TUITION: 'Tuition',
+  REGISTRATION: 'Registration',
+  EXAMINATION: 'Examination',
+  LIBRARY: 'Library',
+  ACCOMMODATION: 'Accommodation',
   OTHER: 'Other',
 };
 
@@ -105,9 +145,12 @@ function StructureStatus({ status }: { status: FeeStructureStatus }) {
 interface FeeStructureFormState {
   name: string;
   description: string;
+  category: FeeCategory;
   amount: string;
   academicPeriodId: string;
+  scope: 'ALL' | 'PROGRAMME' | 'STUDENT';
   programId: string;
+  studentId: string;
   dueDate: string;
   status: FeeStructureStatus;
 }
@@ -123,9 +166,12 @@ interface PaymentFormState {
 const emptyStructureForm: FeeStructureFormState = {
   name: '',
   description: '',
+  category: 'OTHER',
   amount: '',
   academicPeriodId: '',
+  scope: 'ALL',
   programId: '',
+  studentId: '',
   dueDate: '',
   status: 'ACTIVE',
 };
@@ -138,6 +184,47 @@ const emptyPaymentForm = (): PaymentFormState => ({
   notes: '',
 });
 
+async function listActiveStudents(): Promise<StudentRecord[]> {
+  const firstPage = await listStudents({
+    status: 'ACTIVE',
+    page: 1,
+    limit: 100,
+  });
+
+  if (firstPage.pagination.totalPages <= 1) return firstPage.students;
+
+  const remainingPages = await Promise.all(
+    Array.from({ length: firstPage.pagination.totalPages - 1 }, (_, index) =>
+      listStudents({
+        status: 'ACTIVE',
+        page: index + 2,
+        limit: 100,
+      }),
+    ),
+  );
+
+  return [
+    ...firstPage.students,
+    ...remainingPages.flatMap((page) => page.students),
+  ];
+}
+
+function studentName(student: {
+  user?: {
+    firstName: string;
+    middleName: string | null;
+    surname: string;
+  };
+}) {
+  return [
+    student.user?.firstName,
+    student.user?.middleName,
+    student.user?.surname,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, '&amp;')
@@ -145,6 +232,38 @@ function escapeHtml(value: string) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function downloadFeeAccountsReport(accounts: FeeAccountRecord[]) {
+  const rows: (string | number)[][] = [
+    ['Student', 'Student number', 'Email', 'Programme', 'Academic year', 'Academic period', 'Fee structure', 'Category', 'Total fees (MWK)', 'Amount paid (MWK)', 'Balance (MWK)', 'Status', 'Due date', 'Payments recorded'],
+    ...accounts.map((account) => [
+      studentName(account.student),
+      account.student.studentNumber || '',
+      account.student.user.email,
+      account.student.program || '',
+      account.feeStructure.academicPeriod.academicYear,
+      account.feeStructure.academicPeriod.name,
+      account.feeStructure.name,
+      feeCategoryLabels[account.feeStructure.category],
+      Number(account.amountDue),
+      Number(account.amountPaid),
+      Number(account.balance),
+      account.status,
+      date(account.feeStructure.dueDate),
+      account.payments.length,
+    ]),
+  ];
+  const csv = rows.map((row) => row.map((value) => {
+    const safeValue = String(value ?? '').replace(/^[=+\-@]/, "'$&");
+    return `"${safeValue.replaceAll('"', '""')}"`;
+  }).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `hosom-fee-accounts-${new Date().toISOString().slice(0, 10)}.csv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 function printReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
@@ -268,6 +387,11 @@ function printReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
           </div>
 
           <div class="row">
+            <strong>Category</strong>
+            <span>${escapeHtml(feeCategoryLabels[receipt.category])}</span>
+          </div>
+
+          <div class="row">
             <strong>Academic period</strong>
             <span>${escapeHtml(account.feeStructure.academicPeriod.name)}</span>
           </div>
@@ -322,10 +446,13 @@ function printReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
 }
 
 export function FeeAccountsWorkspace() {
+  const router = useRouter();
   const [accounts, setAccounts] = useState<FeeAccountRecord[]>([]);
   const [feeStructures, setFeeStructures] = useState<FeeStructureRecord[]>([]);
   const [academicPeriods, setAcademicPeriods] = useState<AcademicPeriodRecord[]>([]);
   const [programs, setPrograms] = useState<ProgramRecord[]>([]);
+  const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [pendingRequisitions, setPendingRequisitions] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [savingStructure, setSavingStructure] = useState(false);
@@ -336,9 +463,16 @@ export function FeeAccountsWorkspace() {
   const [notice, setNotice] = useState('');
 
   const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [programFilter, setProgramFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [structureFilter, setStructureFilter] = useState('ALL');
+  const [academicYearFilter, setAcademicYearFilter] = useState('CURRENT');
+  const [accountPage, setAccountPage] = useState(1);
+  const [trendRange, setTrendRange] = useState<AccountTrendRange>('6M');
   const [structureStatusFilter, setStructureStatusFilter] = useState('ALL');
+  const [studentRosterSearch, setStudentRosterSearch] = useState('');
+  const [studentRosterProgram, setStudentRosterProgram] = useState('ALL');
 
   const [selectedStructureId, setSelectedStructureId] = useState('');
   const [editingStructureId, setEditingStructureId] = useState<string | null>(null);
@@ -361,6 +495,12 @@ export function FeeAccountsWorkspace() {
     [feeStructures],
   );
 
+  const feeScopeLocked = Boolean(
+    editingStructureId &&
+      feeStructures.find((structure) => structure.id === editingStructureId)?._count
+        ?.accounts,
+  );
+
   const filteredStructures = useMemo(() => {
     if (structureStatusFilter === 'ALL') return feeStructures;
 
@@ -369,27 +509,64 @@ export function FeeAccountsWorkspace() {
     );
   }, [feeStructures, structureStatusFilter]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const filteredStudents = useMemo(() => {
+    const term = studentRosterSearch.trim().toLowerCase();
 
+    return students.filter((student) => {
+      const name = studentName(student).toLowerCase();
+      const matchesSearch =
+        !term ||
+        name.includes(term) ||
+        (student.studentNumber ?? '').toLowerCase().includes(term) ||
+        (student.program ?? '').toLowerCase().includes(term);
+      const selectedProgram = programs.find(
+        (program) => program.id === studentRosterProgram,
+      );
+      const matchesProgram =
+        studentRosterProgram === 'ALL' ||
+        student.program === selectedProgram?.name;
+
+      return matchesSearch && matchesProgram;
+    });
+  }, [programs, studentRosterProgram, studentRosterSearch, students]);
+
+  const loadData = useCallback(async () => {
+    setError('');
     try {
       const [
         accountRecords,
         structures,
         periods,
         programRecords,
+        activeStudents,
       ] = await Promise.all([
         listFeeAccounts(),
         listFeeStructures(),
         listAcademicPeriods(),
         listPrograms(),
+        listActiveStudents(),
       ]);
 
       setAccounts(accountRecords);
       setFeeStructures(structures);
       setAcademicPeriods(periods);
       setPrograms(programRecords);
+      setStudents(activeStudents);
+
+      try {
+        const requisitions = await listRequisitions({
+          status: 'PENDING_FINANCE',
+          page: 1,
+          limit: 1,
+        });
+        setPendingRequisitions(requisitions.total);
+      } catch (requisitionError) {
+        setError(
+          requisitionError instanceof Error
+            ? `Unable to load pending requisition alerts: ${requisitionError.message}`
+            : 'Unable to load pending requisition alerts.',
+        );
+      }
 
       setSelectedStructureId((current) => {
         if (
@@ -423,13 +600,46 @@ export function FeeAccountsWorkspace() {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    let active = true;
+
+    queueMicrotask(() => {
+      if (active) void loadData();
+    });
+
+    return () => {
+      active = false;
+    };
   }, [loadData]);
+
+  const academicYears = useMemo(
+    () => [...new Set(academicPeriods.map((period) => period.academicYear))]
+      .sort((left, right) => right.localeCompare(left)),
+    [academicPeriods],
+  );
+  const currentAcademicYear = academicPeriods.find((period) => period.isCurrent)?.academicYear
+    ?? academicYears[0]
+    ?? '';
+  const selectedAcademicYear = academicYearFilter === 'CURRENT'
+    ? currentAcademicYear
+    : academicYearFilter === 'ALL'
+      ? ''
+      : academicYearFilter;
+  const dashboardAccounts = useMemo(
+    () => selectedAcademicYear
+      ? accounts.filter((account) => account.feeStructure.academicPeriod.academicYear === selectedAcademicYear)
+      : accounts,
+    [accounts, selectedAcademicYear],
+  );
+  const programOptions = useMemo(
+    () => [...new Set(accounts.map((account) => account.student.program).filter((program): program is string => Boolean(program)))]
+      .sort((left, right) => left.localeCompare(right)),
+    [accounts],
+  );
 
   const filteredAccounts = useMemo(() => {
     const term = search.trim().toLowerCase();
 
-    return accounts.filter((account) => {
+    return dashboardAccounts.filter((account) => {
       const studentName = [
         account.student.user.firstName,
         account.student.user.middleName,
@@ -450,25 +660,23 @@ export function FeeAccountsWorkspace() {
 
       const matchesStatus =
         statusFilter === 'ALL' || account.status === statusFilter;
+      const matchesProgram =
+        programFilter === 'ALL' || account.student.program === programFilter;
 
       const matchesStructure =
         structureFilter === 'ALL' ||
         account.feeStructureId === structureFilter;
 
-      return matchesSearch && matchesStatus && matchesStructure;
+      return matchesSearch && matchesStatus && matchesStructure && matchesProgram;
     });
-  }, [accounts, search, statusFilter, structureFilter]);
+  }, [dashboardAccounts, programFilter, search, statusFilter, structureFilter]);
 
   const totals = useMemo(() => {
-    return accounts.reduce(
+    return dashboardAccounts.reduce(
       (result, account) => {
         result.amountDue += Number(account.amountDue);
         result.amountPaid += Number(account.amountPaid);
         result.balance += Number(account.balance);
-
-        if (account.status === 'PAID') result.paid += 1;
-        if (account.status === 'OPEN') result.open += 1;
-        if (account.status === 'OVERDUE') result.overdue += 1;
 
         return result;
       },
@@ -476,12 +684,75 @@ export function FeeAccountsWorkspace() {
         amountDue: 0,
         amountPaid: 0,
         balance: 0,
-        paid: 0,
-        open: 0,
-        overdue: 0,
       },
     );
-  }, [accounts]);
+  }, [dashboardAccounts]);
+
+  const trendData = useMemo(() => {
+    const confirmedPayments = dashboardAccounts.flatMap((account) => account.payments
+      .filter((payment) => payment.status === 'CONFIRMED')
+      .map((payment) => ({ amount: Number(payment.amount), paidAt: payment.paidAt })));
+    const now = new Date();
+    const monthCount = trendRange === '6M' ? 6 : trendRange === '12M' ? 12 : undefined;
+    const earliestPayment = confirmedPayments.reduce((earliest, payment) => {
+      const timestamp = new Date(payment.paidAt).getTime();
+      return Number.isFinite(timestamp) ? Math.min(earliest, timestamp) : earliest;
+    }, Number.POSITIVE_INFINITY);
+    const start = monthCount
+      ? new Date(now.getFullYear(), now.getMonth() - monthCount + 1, 1)
+      : Number.isFinite(earliestPayment)
+        ? new Date(new Date(earliestPayment).getFullYear(), new Date(earliestPayment).getMonth(), 1)
+        : new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const monthlyAmounts = new Map<string, number>();
+    confirmedPayments.forEach((payment) => {
+      const paidAt = new Date(payment.paidAt);
+      if (!Number.isFinite(paidAt.getTime())) return;
+      const key = `${paidAt.getFullYear()}-${String(paidAt.getMonth() + 1).padStart(2, '0')}`;
+      monthlyAmounts.set(key, (monthlyAmounts.get(key) ?? 0) + payment.amount);
+    });
+    const months: { key: string; label: string; amount: number }[] = [];
+    for (let cursor = new Date(start); cursor <= new Date(now.getFullYear(), now.getMonth(), 1); cursor.setMonth(cursor.getMonth() + 1)) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
+      months.push({
+        key,
+        label: cursor.toLocaleDateString('en-GB', { month: 'short' }),
+        amount: monthlyAmounts.get(key) ?? 0,
+      });
+    }
+    return months;
+  }, [dashboardAccounts, trendRange]);
+  const chartMaximum = Math.max(...trendData.map((month) => month.amount), 1);
+  const chartPoints = trendData.map((month, index) => {
+    const x = trendData.length === 1 ? 300 : 52 + index * (520 / (trendData.length - 1));
+    const y = 182 - (month.amount / chartMaximum) * 142;
+    return { ...month, x, y };
+  });
+  const chartLine = chartPoints.length > 1
+    ? `M ${chartPoints[0].x} ${chartPoints[0].y} ${chartPoints.slice(1).map((point, index) => {
+      const previous = chartPoints[index];
+      const midpoint = (previous.x + point.x) / 2;
+      return `C ${midpoint} ${previous.y} ${midpoint} ${point.y} ${point.x} ${point.y}`;
+    }).join(' ')}`
+    : '';
+  const chartArea = chartLine
+    ? `${chartLine} L ${chartPoints[chartPoints.length - 1].x} 182 L ${chartPoints[0].x} 182 Z`
+    : '';
+  const accountPageSize = 5;
+  const totalAccountPages = Math.max(1, Math.ceil(filteredAccounts.length / accountPageSize));
+  const currentAccountPage = Math.min(accountPage, totalAccountPages);
+  const pageAccounts = filteredAccounts.slice(
+    (currentAccountPage - 1) * accountPageSize,
+    currentAccountPage * accountPageSize,
+  );
+  const recentPayment = useMemo(
+    () => dashboardAccounts.flatMap((account) => account.payments
+      .filter((payment) => payment.status === 'CONFIRMED')
+      .map((payment) => ({ account, payment })))
+      .sort((left, right) => new Date(right.payment.paidAt).getTime() - new Date(left.payment.paidAt).getTime())[0],
+    [dashboardAccounts],
+  );
+  const overdueAccounts = dashboardAccounts.filter((account) => account.status === 'OVERDUE').length;
+  const accountsWithBalance = dashboardAccounts.filter((account) => Number(account.balance) > 0).length;
 
   function openCreateStructureForm() {
     setEditingStructureId(null);
@@ -530,9 +801,16 @@ export function FeeAccountsWorkspace() {
     setStructureForm({
       name: structure.name,
       description: structure.description ?? '',
+      category: structure.category,
       amount: String(structure.amount),
       academicPeriodId: structure.academicPeriodId,
+      scope: structure.studentId
+        ? 'STUDENT'
+        : structure.programId
+          ? 'PROGRAMME'
+          : 'ALL',
       programId: structure.programId ?? '',
+      studentId: structure.studentId ?? '',
       dueDate: dateInputValue(structure.dueDate),
       status: structure.status,
     });
@@ -571,12 +849,26 @@ export function FeeAccountsWorkspace() {
       return;
     }
 
+    if (structureForm.scope === 'PROGRAMME' && !structureForm.programId) {
+      setError('Select a programme for this fee structure.');
+      return;
+    }
+
+    if (structureForm.scope === 'STUDENT' && !structureForm.studentId) {
+      setError('Select an active student for this fee structure.');
+      return;
+    }
+
     const input: FeeStructureInput = {
       name: structureForm.name.trim(),
       description: structureForm.description.trim() || null,
+      category: structureForm.category,
       amount,
       academicPeriodId: structureForm.academicPeriodId,
-      programId: structureForm.programId || null,
+      programId:
+        structureForm.scope === 'PROGRAMME' ? structureForm.programId : null,
+      studentId:
+        structureForm.scope === 'STUDENT' ? structureForm.studentId : null,
       dueDate: structureForm.dueDate
         ? new Date(`${structureForm.dueDate}T23:59:59`).toISOString()
         : null,
@@ -675,6 +967,44 @@ export function FeeAccountsWorkspace() {
     }
   }
 
+  function openNewFeeAccountAction() {
+    if (!activeStructures.length) {
+      openCreateStructureForm();
+      return;
+    }
+
+    setShowGenerateForm(true);
+    setShowStructureForm(false);
+    setPaymentAccount(null);
+    setError('');
+    setNotice('');
+    setGenerationResult(null);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('fee-generation-form')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function viewAllAccounts() {
+    setSearch('');
+    setSearchInput('');
+    setProgramFilter('ALL');
+    setStatusFilter('ALL');
+    setStructureFilter('ALL');
+    setAcademicYearFilter('ALL');
+    setAccountPage(1);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('student-fee-accounts')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function goToFinanceSection(section: string) {
+    router.push(portalHref('finance', section));
+  }
+
   function openPaymentForm(account: FeeAccountRecord) {
     setPaymentAccount(account);
     setPaymentForm({
@@ -762,43 +1092,57 @@ export function FeeAccountsWorkspace() {
   }
 
   return (
-    <div className="workflow-page">
-      <div className="flow-page-heading">
-        <div>
-          <p className="eyebrow">Finance workspace</p>
-          <h1>Fee Accounts</h1>
-          <p>
-            Manage fee structures, student fee accounts, payments due and
-            outstanding balances.
-          </p>
+    <div className="workflow-page fee-accounts-dashboard">
+      <header className="fee-accounts-header">
+        <div className="fee-accounts-title">
+          <span className="fee-accounts-title-icon"><Users aria-hidden="true" /></span>
+          <div>
+            <p className="eyebrow">FINANCE · STUDENT ACCOUNTS</p>
+            <h1>Fee Accounts</h1>
+            <p>Manage fee structures, student accounts, payments due and outstanding balances.</p>
+          </div>
         </div>
-
-        <div className="flow-actions">
+        <div className="fee-accounts-header-actions">
+          <label className="fee-year-filter">
+            <span>Academic year</span>
+            <select
+              aria-label="Filter by academic year"
+              value={selectedAcademicYear || 'ALL'}
+              onChange={(event) => {
+                setAcademicYearFilter(event.target.value);
+                setAccountPage(1);
+              }}
+            >
+              <option value="ALL">All academic years</option>
+              {academicYears.map((year) => <option value={year} key={year}>{year}</option>)}
+            </select>
+          </label>
           <button
             type="button"
-            className="flow-outline"
+            className="fee-header-button fee-header-secondary"
+            onClick={() => downloadFeeAccountsReport(dashboardAccounts)}
+            disabled={loading || dashboardAccounts.length === 0}
+          >
+            <Download size={15} aria-hidden="true" /> Export Report
+          </button>
+          <button
+            type="button"
+            className="fee-header-button fee-header-secondary"
             onClick={openCreateStructureForm}
             disabled={loading || academicPeriods.length === 0}
           >
-            + Create Fee Structure
+            <Plus size={15} aria-hidden="true" /> Create Fee Structure
           </button>
-
           <button
             type="button"
-            className="flow-button"
-            onClick={() => {
-              setShowGenerateForm((current) => !current);
-              setShowStructureForm(false);
-              setPaymentAccount(null);
-              setNotice('');
-              setError('');
-              setGenerationResult(null);
-            }}
+            className="fee-header-button fee-header-primary"
+            onClick={openNewFeeAccountAction}
+            disabled={loading || academicPeriods.length === 0}
           >
-            {showGenerateForm ? 'Close' : 'Generate Fee Accounts'}
+            <Plus size={16} aria-hidden="true" /> New Fee Account
           </button>
         </div>
-      </div>
+      </header>
 
       {error && (
         <p className="flow-hint" role="alert">
@@ -819,15 +1163,86 @@ export function FeeAccountsWorkspace() {
         </p>
       )}
 
+      <section className="fee-account-metrics" aria-label="Fee account summary">
+        <article className="fee-account-metric fee-metric-blue">
+          <span><Users aria-hidden="true" /></span>
+          <div><small>Total Fee Accounts</small><strong>{loading ? '…' : dashboardAccounts.length.toLocaleString('en-GB')}</strong><em>Accounts in selected year</em></div>
+        </article>
+        <article className="fee-account-metric fee-metric-green">
+          <span><Wallet aria-hidden="true" /></span>
+          <div><small>Total Amount Due</small><strong>{loading ? '…' : money(totals.amountDue)}</strong><em>Across selected accounts</em></div>
+        </article>
+        <article className="fee-account-metric fee-metric-orange">
+          <span><CheckCircle2 aria-hidden="true" /></span>
+          <div><small>Total Amount Paid</small><strong>{loading ? '…' : money(totals.amountPaid)}</strong><em>Recorded payments</em></div>
+        </article>
+        <article className="fee-account-metric fee-metric-purple">
+          <span><AlertTriangle aria-hidden="true" /></span>
+          <div><small>Outstanding Balance</small><strong>{loading ? '…' : money(totals.balance)}</strong><em>Due from students</em></div>
+        </article>
+      </section>
+
+      <section className="fee-account-overview-grid">
+        <article className="fee-account-panel fee-account-trend">
+          <div className="fee-account-panel-heading">
+            <div><h2><BarChart3 aria-hidden="true" /> Fee Collection Trend</h2><p>Confirmed student payments by month</p></div>
+            <div className="fee-account-trend-ranges" role="group" aria-label="Fee collection chart range">
+              {(['6M', '12M', 'ALL'] as AccountTrendRange[]).map((range) => (
+                <button
+                  type="button"
+                  key={range}
+                  className={trendRange === range ? 'active' : ''}
+                  aria-pressed={trendRange === range}
+                  onClick={() => setTrendRange(range)}
+                >{range}</button>
+              ))}
+            </div>
+          </div>
+          {loading ? (
+            <div className="fee-account-chart-empty">Loading payment history…</div>
+          ) : trendData.some((month) => month.amount > 0) ? (
+            <div className="fee-account-chart">
+              <svg viewBox="0 0 600 220" role="img" aria-label={`Fee collection trend, ${trendRange.toLowerCase()} range`}>
+                <defs><linearGradient id="fee-collection-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#2c75dc" stopOpacity=".22" /><stop offset="100%" stopColor="#2c75dc" stopOpacity="0" /></linearGradient></defs>
+                {[0, 1, 2, 3, 4].map((tick) => {
+                  const y = 40 + tick * 35.5;
+                  return <g key={tick}><line x1="52" x2="572" y1={y} y2={y} /><text x="43" y={y + 4} textAnchor="end">{compactMoney(chartMaximum * (1 - tick / 4))}</text></g>;
+                })}
+                {chartPoints.length > 1 && <path className="fee-account-chart-area" d={chartArea} />}
+                {chartPoints.length > 1 && <path className="fee-account-chart-line" d={chartLine} />}
+                {chartPoints.map((point) => <g key={point.key}><circle cx={point.x} cy={point.y} r="4" /><text className="fee-account-chart-month" x={point.x} y="211" textAnchor="middle">{point.label}</text></g>)}
+              </svg>
+            </div>
+          ) : (
+            <div className="fee-account-chart-empty"><BarChart3 aria-hidden="true" /><p>No confirmed fee payments in this range yet.</p></div>
+          )}
+        </article>
+
+        <article className="fee-account-panel fee-account-quick-actions">
+          <div className="fee-account-panel-heading"><div><h2><ArrowUpRight aria-hidden="true" /> Quick Actions</h2><p>Common account management tasks</p></div></div>
+          <div className="fee-quick-action-grid">
+            <button type="button" onClick={openNewFeeAccountAction}><span className="quick-tone-blue"><Users aria-hidden="true" /></span><span>Add Fee<br />Account</span></button>
+            <button type="button" onClick={() => goToFinanceSection('Payments')}><span className="quick-tone-green"><CreditCard aria-hidden="true" /></span><span>Record<br />Payment</span></button>
+            <button type="button" onClick={() => downloadFeeAccountsReport(filteredAccounts)} disabled={!filteredAccounts.length}><span className="quick-tone-purple"><FilePlus aria-hidden="true" /></span><span>Generate<br />Statement</span></button>
+            <button type="button" onClick={viewAllAccounts}><span className="quick-tone-orange"><Eye aria-hidden="true" /></span><span>View All<br />Accounts</span></button>
+          </div>
+        </article>
+      </section>
+
       {showStructureForm && (
-        <form className="flow-form" onSubmit={handleSaveStructure}>
+        <form
+          id="fee-structure-form"
+          className="flow-form"
+          onSubmit={handleSaveStructure}
+        >
           <h3>
             {editingStructureId ? 'Edit Fee Structure' : 'Create Fee Structure'}
           </h3>
 
           <p>
             Define the fee amount and the academic period to which this fee
-            applies. You can optionally restrict it to a particular programme.
+            applies. Individual student charges are billed in addition to any
+            programme fee.
           </p>
 
           <div className="flow-fields">
@@ -846,6 +1261,25 @@ export function FeeAccountsWorkspace() {
                 maxLength={150}
                 required
               />
+            </label>
+
+            <label className="flow-field">
+              Fee category *
+              <select
+                value={structureForm.category}
+                onChange={(event) =>
+                  setStructureForm((current) => ({
+                    ...current,
+                    category: event.target.value as FeeCategory,
+                  }))
+                }
+                required
+              >
+                {Object.entries(feeCategoryLabels).map(([value, label]) => (
+                  <option value={value} key={value}>{label}</option>
+                ))}
+              </select>
+              <small>Issued receipts inherit and keep this category.</small>
             </label>
 
             <label className="flow-field">
@@ -890,27 +1324,113 @@ export function FeeAccountsWorkspace() {
             </label>
 
             <label className="flow-field">
-              Programme
+              Fee applies to *
               <select
-                value={structureForm.programId}
+                value={structureForm.scope}
+                disabled={feeScopeLocked}
                 onChange={(event) =>
                   setStructureForm((current) => ({
                     ...current,
-                    programId: event.target.value,
+                    scope: event.target.value as FeeStructureFormState['scope'],
+                    programId: '',
+                    studentId: '',
                   }))
                 }
               >
-                <option value="">All programmes</option>
+                <option value="ALL">All active students</option>
+                <option value="PROGRAMME">A programme</option>
+                <option value="STUDENT">One student</option>
+              </select>
+              {feeScopeLocked && (
+                <small>
+                  Recipients cannot be changed after fee accounts have been
+                  generated. Create a new fee structure to change the scope.
+                </small>
+              )}
+            </label>
 
-                {programs
-                  .filter((program) => program.isActive)
-                  .map((program) => (
-                    <option key={program.id} value={program.id}>
-                      {program.code} · {program.name}
+            {structureForm.scope === 'PROGRAMME' && (
+              <label className="flow-field">
+                Programme *
+                <select
+                  value={structureForm.programId}
+                  disabled={feeScopeLocked}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      programId: event.target.value,
+                    }))
+                  }
+                  required
+                >
+                  <option value="">Select programme</option>
+
+                  {programs
+                    .filter((program) => program.isActive)
+                    .map((program) => (
+                      <option key={program.id} value={program.id}>
+                        {program.code} · {program.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+
+            {structureForm.scope === 'STUDENT' && (
+              <label className="flow-field">
+                Active student *
+                <select
+                  value={structureForm.studentId}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      studentId: event.target.value,
+                    }))
+                  }
+                  required
+                  disabled={
+                    feeScopeLocked ||
+                    (!students.length && !structureForm.studentId)
+                  }
+                >
+                  <option value="">Select enrolled student</option>
+                  {(() => {
+                    const selectedStructure = feeStructures.find(
+                      (structure) => structure.id === editingStructureId,
+                    );
+                    const selectedStudent = selectedStructure?.student;
+
+                    if (
+                      !selectedStudent ||
+                      students.some((student) => student.id === selectedStudent.id)
+                    ) {
+                      return null;
+                    }
+
+                    return (
+                      <option value={selectedStudent.id}>
+                        {studentName(selectedStudent) || 'Name unavailable'} ·{' '}
+                        {selectedStudent.studentNumber || 'No student number'} ·
+                        {' '}
+                        {selectedStudent.status === 'ACTIVE'
+                          ? 'Unavailable'
+                          : 'Inactive'}
+                      </option>
+                    );
+                  })()}
+                  {students.map((student) => (
+                    <option key={student.id} value={student.id}>
+                      {studentName(student) || 'Name unavailable'} ·{' '}
+                      {student.studentNumber || 'No student number'} ·{' '}
+                      {student.program || 'Programme not specified'}
                     </option>
                   ))}
-              </select>
-            </label>
+                </select>
+                {!students.length && !structureForm.studentId && (
+                  <small>No active enrolled students are available.</small>
+                )}
+              </label>
+            )}
 
             <label className="flow-field">
               Payment due date
@@ -986,6 +1506,7 @@ export function FeeAccountsWorkspace() {
 
       {showGenerateForm && (
         <form
+          id="fee-generation-form"
           className="flow-form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -995,9 +1516,9 @@ export function FeeAccountsWorkspace() {
           <h3>Generate student fee accounts</h3>
 
           <p>
-            Select an active fee structure. The system will identify eligible
-            students and create accounts only where an account does not already
-            exist for that fee structure.
+            Generate separate fee accounts for active students within the
+            selected fee scope. Individual fees are additional to programme
+            fees, and existing accounts are not duplicated.
           </p>
 
           <div className="flow-fields">
@@ -1385,51 +1906,272 @@ export function FeeAccountsWorkspace() {
         </div>
       )}
 
-      <div className="flow-stats">
-        <div>
-          <span>Total fee accounts</span>
-          <strong>{accounts.length.toLocaleString('en-GB')}</strong>
+      <section className="fee-account-register-layout">
+        <article className="fee-account-panel fee-account-register" id="student-fee-accounts">
+          <div className="fee-account-panel-heading fee-register-heading">
+            <div><h2><Users aria-hidden="true" /> Student Fee Accounts</h2><p>{filteredAccounts.length.toLocaleString('en-GB')} accounts match the selected filters</p></div>
+            <button type="button" className="fee-refresh-button" onClick={() => { setLoading(true); void loadData(); }} disabled={loading}>
+              <RefreshCw size={14} aria-hidden="true" /> {loading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+
+          <div className="fee-account-filters">
+            <label className="fee-search-box">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search fee accounts"
+                placeholder="Search by student name, ID, email or fee..."
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+              />
+            </label>
+            <label>
+              <span className="sr-only">Programme</span>
+              <select aria-label="Filter by programme" value={programFilter} onChange={(event) => { setProgramFilter(event.target.value); setAccountPage(1); }}>
+                <option value="ALL">All Programmes</option>
+                {programOptions.map((program) => <option value={program} key={program}>{program}</option>)}
+              </select>
+            </label>
+            <label>
+              <span className="sr-only">Account status</span>
+              <select aria-label="Filter by account status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setAccountPage(1); }}>
+                <option value="ALL">All Statuses</option>
+                <option value="OPEN">Open</option>
+                <option value="PAID">Paid</option>
+                <option value="OVERDUE">Overdue</option>
+                <option value="CLOSED">Closed</option>
+              </select>
+            </label>
+            <label>
+              <span className="sr-only">Fee structure</span>
+              <select aria-label="Filter by fee structure" value={structureFilter} onChange={(event) => { setStructureFilter(event.target.value); setAccountPage(1); }}>
+                <option value="ALL">All Fee Structures</option>
+                {feeStructures.map((structure) => <option key={structure.id} value={structure.id}>{structure.name}</option>)}
+              </select>
+            </label>
+            <button type="button" className="fee-search-button" onClick={() => { setSearch(searchInput); setAccountPage(1); }}>Search</button>
+          </div>
+
+          <div className="fee-account-table-wrap">
+            <table className="fee-account-table">
+              <thead>
+                <tr><th>#</th><th>Student</th><th>Programme</th><th>Total Fees</th><th>Amount Paid</th><th>Balance</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={8} className="fee-table-empty">Loading student fee accounts…</td></tr>
+                ) : pageAccounts.length === 0 ? (
+                  <tr><td colSpan={8} className="fee-table-empty">{accounts.length === 0 ? 'No fee accounts are available yet. Create a fee structure and generate accounts for enrolled students.' : 'No fee accounts match these filters.'}</td></tr>
+                ) : pageAccounts.map((account, index) => {
+                  const name = studentName(account.student);
+                  const isHistoryExpanded = expandedHistoryId === account.id;
+                  return (
+                    <Fragment key={account.id}>
+                      <tr>
+                        <td>{(currentAccountPage - 1) * accountPageSize + index + 1}</td>
+                        <td><strong>{name || 'Name unavailable'}</strong><small>{account.student.studentNumber || 'No student number'}</small></td>
+                        <td>{account.student.program || 'Not specified'}</td>
+                        <td>{money(account.amountDue)}</td>
+                        <td>{money(account.amountPaid)}</td>
+                        <td className={Number(account.balance) > 0 ? 'fee-balance-due' : 'fee-balance-paid'}>{money(account.balance)}</td>
+                        <td><AccountStatus status={account.status} /></td>
+                        <td>
+                          <div className="fee-row-actions">
+                            <button type="button" onClick={() => setExpandedHistoryId((current) => current === account.id ? null : account.id)}>
+                              {isHistoryExpanded ? 'Hide' : 'View'}
+                            </button>
+                            <button type="button" onClick={() => openPaymentForm(account)} disabled={account.status === 'CLOSED' || Number(account.balance) <= 0}>Pay</button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isHistoryExpanded && (
+                        <tr className="fee-account-detail-row">
+                          <td colSpan={8}>
+                            <div className="fee-account-detail">
+                              <div className="fee-account-detail-summary">
+                                <span><small>Fee structure</small><strong>{account.feeStructure.name}</strong></span>
+                                <span><small>Category</small><strong>{feeCategoryLabels[account.feeStructure.category]}</strong></span>
+                                <span><small>Academic period</small><strong>{account.feeStructure.academicPeriod.name} · {account.feeStructure.academicPeriod.academicYear}</strong></span>
+                                <span><small>Due date</small><strong>{date(account.feeStructure.dueDate)}</strong></span>
+                              </div>
+                              <h3>Payment History</h3>
+                              {account.payments.length === 0 ? <p>No payments have been recorded for this account.</p> : (
+                                <div className="fee-payment-history-list">
+                                  {account.payments.map((payment) => (
+                                    <div className="fee-payment-history-row" key={payment.id}>
+                                      <span><strong>{money(payment.amount)}</strong><small>{date(payment.paidAt)} · {paymentMethodLabels[payment.method]}</small></span>
+                                      <span>{payment.reference || payment.receipt?.receiptNumber || 'No reference'}</span>
+                                      <span className={`fee-payment-history-status status-${payment.status.toLowerCase()}`}>{payment.status.charAt(0) + payment.status.slice(1).toLowerCase()}</span>
+                                      {payment.receipt && <button type="button" onClick={() => printReceipt(account, payment)}>View / Print Receipt</button>}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="fee-account-table-footer">
+            <span>Showing {filteredAccounts.length ? (currentAccountPage - 1) * accountPageSize + 1 : 0}–{Math.min(currentAccountPage * accountPageSize, filteredAccounts.length)} of {filteredAccounts.length.toLocaleString('en-GB')} accounts</span>
+            <div className="fee-account-pagination">
+              <button type="button" aria-label="Previous page" disabled={currentAccountPage <= 1} onClick={() => setAccountPage((page) => Math.max(1, page - 1))}><ChevronLeft size={15} aria-hidden="true" /></button>
+              <span>Page {currentAccountPage} of {totalAccountPages}</span>
+              <button type="button" aria-label="Next page" disabled={currentAccountPage >= totalAccountPages} onClick={() => setAccountPage((page) => Math.min(totalAccountPages, page + 1))}><ChevronRight size={15} aria-hidden="true" /></button>
+            </div>
+          </div>
+        </article>
+
+        <aside className="fee-account-panel fee-account-alerts">
+          <div className="fee-account-alerts-heading">
+            <div><h2><AlertTriangle aria-hidden="true" /> Alerts &amp; Notifications</h2><span>{loading ? 'Loading live alerts…' : `${Number(accountsWithBalance > 0) + Number(Boolean(recentPayment)) + Number(pendingRequisitions > 0) + Number(activeStructures.length > 0)} current items`}</span></div>
+            <button type="button" onClick={() => goToFinanceSection('Notifications')}>View All <ArrowUpRight size={14} aria-hidden="true" /></button>
+          </div>
+          {loading ? (
+            <div className="fee-alert-empty">Loading live Finance alerts…</div>
+          ) : (
+            <div className="fee-alert-list">
+              {accountsWithBalance > 0 && (
+                <button type="button" onClick={viewAllAccounts}>
+                  <span className="fee-alert-symbol alert-danger"><AlertTriangle aria-hidden="true" /></span>
+                  <span><strong>{accountsWithBalance} account{accountsWithBalance === 1 ? '' : 's'} have outstanding fees</strong><small>{overdueAccounts} overdue · {money(totals.balance)} total balance</small></span>
+                  <span className="fee-alert-view">View</span>
+                </button>
+              )}
+              {recentPayment && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAcademicYearFilter(recentPayment.account.feeStructure.academicPeriod.academicYear);
+                    setProgramFilter('ALL');
+                    setStatusFilter('ALL');
+                    setStructureFilter('ALL');
+                    const searchTerm = recentPayment.account.student.studentNumber || studentName(recentPayment.account.student);
+                    setSearch(searchTerm);
+                    setSearchInput(searchTerm);
+                    setAccountPage(1);
+                    setExpandedHistoryId(recentPayment.account.id);
+                    window.requestAnimationFrame(() => document.getElementById('student-fee-accounts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+                  }}
+                >
+                  <span className="fee-alert-symbol alert-info"><CreditCard aria-hidden="true" /></span>
+                  <span><strong>Latest payment received ({money(recentPayment.payment.amount)})</strong><small>{studentName(recentPayment.account.student)} · {date(recentPayment.payment.paidAt)}</small></span>
+                  <span className="fee-alert-view">View</span>
+                </button>
+              )}
+              {pendingRequisitions > 0 && (
+                <button type="button" onClick={() => goToFinanceSection('Requisition')}>
+                  <span className="fee-alert-symbol alert-warning"><Clock3 aria-hidden="true" /></span>
+                  <span><strong>{pendingRequisitions} requisition{pendingRequisitions === 1 ? '' : 's'} pending review</strong><small>Awaiting Finance action</small></span>
+                  <span className="fee-alert-view">View</span>
+                </button>
+              )}
+              {activeStructures.length > 0 && (
+                <button type="button" onClick={() => document.getElementById('fee-structures')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                  <span className="fee-alert-symbol alert-success"><CheckCircle2 aria-hidden="true" /></span>
+                  <span><strong>{activeStructures.length} active fee structure{activeStructures.length === 1 ? '' : 's'}</strong><small>Available for account generation</small></span>
+                  <span className="fee-alert-view">View</span>
+                </button>
+              )}
+              {!accountsWithBalance && !recentPayment && !pendingRequisitions && !activeStructures.length && (
+                <div className="fee-alert-empty"><CheckCircle2 aria-hidden="true" /><span>No live Finance alerts yet.</span></div>
+              )}
+            </div>
+          )}
+          <p className="fee-alert-note"><CheckCircle2 size={15} aria-hidden="true" /> Account totals and alerts use live fee and requisition records.</p>
+        </aside>
+      </section>
+
+      <section className="flow-form" id="enrolled-students">
+        <div className="flow-item-top">
+          <div>
+            <h3>Active enrolled students</h3>
+            <p>
+              Students admitted and active in the system are available for
+              programme-level or individual fee structures.
+            </p>
+          </div>
         </div>
 
-        <div>
-          <span>Total amount due</span>
-          <strong>{money(totals.amountDue)}</strong>
+        <div className="flow-fields">
+          <label className="flow-field">
+            Search enrolled students
+            <input
+              type="search"
+              value={studentRosterSearch}
+              onChange={(event) => setStudentRosterSearch(event.target.value)}
+              placeholder="Search name, student number or programme..."
+            />
+          </label>
+
+          <label className="flow-field">
+            Programme
+            <select
+              value={studentRosterProgram}
+              onChange={(event) => setStudentRosterProgram(event.target.value)}
+            >
+              <option value="ALL">All programmes</option>
+              {programs
+                .filter((program) => program.isActive)
+                .map((program) => (
+                  <option key={program.id} value={program.id}>
+                    {program.name}
+                  </option>
+                ))}
+            </select>
+          </label>
         </div>
 
-        <div>
-          <span>Total amount paid</span>
-          <strong>{money(totals.amountPaid)}</strong>
-        </div>
+        {loading ? (
+          <div className="flow-empty">Loading enrolled students…</div>
+        ) : filteredStudents.length === 0 ? (
+          <div className="flow-empty">
+            {students.length === 0
+              ? 'No active enrolled students are available yet.'
+              : 'No enrolled students match the search and programme.'}
+          </div>
+        ) : (
+          <div className="flow-list">
+            {filteredStudents.map((student) => (
+              <article
+                className="flow-item flow-item-stacked"
+                key={student.id}
+              >
+                <div className="flow-item-top">
+                  <div className="flow-item-main">
+                    <span className="flow-reference">
+                      {student.studentNumber || 'No student number'}
+                    </span>
+                    <h3>{studentName(student) || 'Name unavailable'}</h3>
+                    <p>{student.program || 'Programme not specified'}</p>
+                    <p>{student.user?.email || 'No email address'}</p>
+                  </div>
+                  <span className="flow-status is-done">Active</span>
+                </div>
 
-        <div>
-          <span>Outstanding balance</span>
-          <strong>{money(totals.balance)}</strong>
-        </div>
-      </div>
+                <div className="flow-actions">
+                  <button
+                    type="button"
+                    className="flow-outline"
+                    onClick={() => startIndividualFee(student.id)}
+                    disabled={loading || academicPeriods.length === 0}
+                  >
+                    Create individual fee
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
-      <div className="flow-stats">
-        <div>
-          <span>Open accounts</span>
-          <strong>{totals.open.toLocaleString('en-GB')}</strong>
-        </div>
-
-        <div>
-          <span>Paid accounts</span>
-          <strong>{totals.paid.toLocaleString('en-GB')}</strong>
-        </div>
-
-        <div>
-          <span>Overdue accounts</span>
-          <strong>{totals.overdue.toLocaleString('en-GB')}</strong>
-        </div>
-
-        <div>
-          <span>Filtered results</span>
-          <strong>{filteredAccounts.length.toLocaleString('en-GB')}</strong>
-        </div>
-      </div>
-
-      <section className="flow-form">
+      <section className="flow-form" id="fee-structures">
         <div className="flow-item-top">
           <div>
             <h3>Fee Structures</h3>
@@ -1442,7 +2184,10 @@ export function FeeAccountsWorkspace() {
           <button
             type="button"
             className="flow-outline"
-            onClick={() => void loadData()}
+            onClick={() => {
+              setLoading(true);
+              void loadData();
+            }}
             disabled={loading}
           >
             {loading ? 'Refreshing…' : 'Refresh'}
@@ -1486,7 +2231,13 @@ export function FeeAccountsWorkspace() {
 
                     <h3>{structure.name}</h3>
 
-                    <p>{structure.program?.name ?? 'All programmes'}</p>
+                    <p>
+                      {structure.student
+                        ? `Individual fee · ${studentName(structure.student)} · ${
+                            structure.student.studentNumber || 'No student number'
+                          }`
+                        : structure.program?.name ?? 'All active students'}
+                    </p>
 
                     {structure.description && (
                       <p>{structure.description}</p>
@@ -1557,282 +2308,6 @@ export function FeeAccountsWorkspace() {
         )}
       </section>
 
-      <section className="flow-form">
-        <h3>Student fee accounts</h3>
-
-        <div className="flow-fields">
-          <label className="flow-field">
-            Search accounts
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search student name, number, email or fee..."
-            />
-          </label>
-
-          <label className="flow-field">
-            Account status
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-            >
-              <option value="ALL">All statuses</option>
-              <option value="OPEN">Open</option>
-              <option value="PAID">Paid</option>
-              <option value="OVERDUE">Overdue</option>
-              <option value="CLOSED">Closed</option>
-            </select>
-          </label>
-
-          <label className="flow-field">
-            Fee structure
-            <select
-              value={structureFilter}
-              onChange={(event) => setStructureFilter(event.target.value)}
-            >
-              <option value="ALL">All fee structures</option>
-
-              {feeStructures.map((structure) => (
-                <option key={structure.id} value={structure.id}>
-                  {structure.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="flow-actions">
-          <button
-            type="button"
-            className="flow-outline"
-            onClick={() => {
-              setSearch('');
-              setStatusFilter('ALL');
-              setStructureFilter('ALL');
-            }}
-          >
-            Clear filters
-          </button>
-
-          <button
-            type="button"
-            className="flow-outline"
-            onClick={() => void loadData()}
-            disabled={loading}
-          >
-            {loading ? 'Refreshing…' : 'Refresh accounts'}
-          </button>
-        </div>
-      </section>
-
-      {loading ? (
-        <div className="flow-empty">Loading fee accounts…</div>
-      ) : filteredAccounts.length === 0 ? (
-        <div className="flow-empty">
-          {accounts.length === 0
-            ? 'No student fee accounts have been generated yet. Create an active fee structure, then use Generate Fee Accounts.'
-            : 'No fee accounts match your search and filters.'}
-        </div>
-      ) : (
-        <div className="flow-list">
-          <h2 className="flow-list-title">
-            Account register ({filteredAccounts.length})
-          </h2>
-
-          {filteredAccounts.map((account) => {
-            const studentName = [
-              account.student.user.firstName,
-              account.student.user.middleName,
-              account.student.user.surname,
-            ]
-              .filter(Boolean)
-              .join(' ');
-
-            const isHistoryExpanded = expandedHistoryId === account.id;
-
-            return (
-              <article
-                className="flow-item flow-item-stacked"
-                key={account.id}
-              >
-                <div className="flow-item-top">
-                  <div className="flow-item-main">
-                    <span className="flow-reference">
-                      {account.student.studentNumber || 'No student number'}
-                    </span>
-
-                    <h3>{studentName}</h3>
-
-                    <p>{account.student.user.email}</p>
-
-                    <p>
-                      {account.student.program || 'Programme not specified'}
-                    </p>
-                  </div>
-
-                  <AccountStatus status={account.status} />
-                </div>
-
-                <div className="flow-fields">
-                  <div>
-                    <span className="eyebrow">Fee structure</span>
-                    <p>{account.feeStructure.name}</p>
-                  </div>
-
-                  <div>
-                    <span className="eyebrow">Academic period</span>
-                    <p>{account.feeStructure.academicPeriod.name}</p>
-                  </div>
-
-                  <div>
-                    <span className="eyebrow">Due date</span>
-                    <p>{date(account.feeStructure.dueDate)}</p>
-                  </div>
-                </div>
-
-                <div className="flow-stats">
-                  <div>
-                    <span>Amount due</span>
-                    <strong>{money(Number(account.amountDue))}</strong>
-                  </div>
-
-                  <div>
-                    <span>Amount paid</span>
-                    <strong>{money(Number(account.amountPaid))}</strong>
-                  </div>
-
-                  <div>
-                    <span>Balance</span>
-                    <strong>{money(Number(account.balance))}</strong>
-                  </div>
-                </div>
-
-                <div className="flow-actions">
-                  <button
-                    type="button"
-                    className="flow-button"
-                    onClick={() => openPaymentForm(account)}
-                    disabled={
-                      account.status === 'CLOSED' ||
-                      Number(account.balance) <= 0
-                    }
-                  >
-                    Record Payment
-                  </button>
-
-                  <button
-                    type="button"
-                    className="flow-outline"
-                    onClick={() =>
-                      setExpandedHistoryId((current) =>
-                        current === account.id ? null : account.id,
-                      )
-                    }
-                  >
-                    {isHistoryExpanded
-                      ? 'Hide Payment History'
-                      : 'Payment History'}{' '}
-                    ({account.payments.length})
-                  </button>
-                </div>
-
-                {isHistoryExpanded && (
-                  <div className="flow-form">
-                    <h3>Payment History</h3>
-
-                    {account.payments.length === 0 ? (
-                      <div className="flow-empty">
-                        No payments have been recorded for this account.
-                      </div>
-                    ) : (
-                      <div className="flow-list">
-                        {account.payments.map((payment) => (
-                          <article
-                            className="flow-item flow-item-stacked"
-                            key={payment.id}
-                          >
-                            <div className="flow-item-top">
-                              <div>
-                                <span className="flow-reference">
-                                  {payment.receipt?.receiptNumber ||
-                                    'Receipt not available'}
-                                </span>
-
-                                <h3>{money(payment.amount)}</h3>
-
-                                <p>
-                                  {paymentMethodLabels[payment.method]}
-                                </p>
-                              </div>
-
-                              <span
-                                className={`flow-status ${
-                                  payment.status === 'CONFIRMED'
-                                    ? 'is-done'
-                                    : payment.status === 'REVERSED'
-                                      ? 'is-overdue'
-                                      : ''
-                                }`}
-                              >
-                                {payment.status.charAt(0) +
-                                  payment.status.slice(1).toLowerCase()}
-                              </span>
-                            </div>
-
-                            <div className="flow-fields">
-                              <div>
-                                <span className="eyebrow">Payment date</span>
-                                <p>{date(payment.paidAt)}</p>
-                              </div>
-
-                              <div>
-                                <span className="eyebrow">Reference</span>
-                                <p>{payment.reference || 'Not provided'}</p>
-                              </div>
-
-                              <div>
-                                <span className="eyebrow">Recorded by</span>
-                                <p>
-                                  {payment.recordedBy
-                                    ? `${payment.recordedBy.firstName} ${payment.recordedBy.surname}`
-                                    : 'Not available'}
-                                </p>
-                              </div>
-                            </div>
-
-                            {payment.notes && (
-                              <p className="flow-hint">
-                                Notes: {payment.notes}
-                              </p>
-                            )}
-
-                            {payment.receipt && (
-                              <div className="flow-actions">
-                                <button
-                                  type="button"
-                                  className="flow-outline"
-                                  onClick={() => printReceipt(account, payment)}
-                                >
-                                  View / Print Receipt
-                                </button>
-                              </div>
-                            )}
-                          </article>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <p className="flow-hint">
-                  Payments recorded: {account.payments.length}
-                </p>
-              </article>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }

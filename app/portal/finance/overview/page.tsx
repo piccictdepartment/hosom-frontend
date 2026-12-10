@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { PortalSection } from '@/components/portal/portal-section';
 
-export const metadata: Metadata = { title: 'Overview · Finance' };
+export const metadata: Metadata = { title: 'Dashboard · Finance' };
 
-export default function OverviewPage() {
-  return <PortalSection role="finance" section="Overview" />;
+export default function FinanceDashboardPage() {
+  return <PortalSection role="finance" section="Dashboard" />;
 }

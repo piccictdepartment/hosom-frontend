@@ -186,6 +186,46 @@ export interface StudentRecord {
   }[];
 }
 
+export interface StudentInput {
+  firstName: string;
+  middleName?: string | null;
+  surname: string;
+  email: string;
+  phone?: string | null;
+  password?: string;
+  studentNumber?: string | null;
+  status?: StudentRecord['status'];
+  gender?: string | null;
+  dateOfBirth?: string | null;
+  nationality?: string | null;
+  address?: string | null;
+  district?: string | null;
+  guardianName?: string | null;
+  guardianPhone?: string | null;
+  program?: string | null;
+  intake?: string | null;
+  yearOfStudy?: number | null;
+  modeOfLearning?: string | null;
+}
+
+export interface StudentListFilters {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: StudentRecord['status'];
+  program?: string;
+}
+
+export interface StudentListPage {
+  students: StudentRecord[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
 export interface AuthUser {
   id: string;
   firstName: string;
@@ -193,6 +233,13 @@ export interface AuthUser {
   surname: string;
   email: string;
   phone: string | null;
+  jobTitle?: string | null;
+  department?: string | null;
+  officeLocation?: string | null;
+  bio?: string | null;
+  profileDetails?: Record<string, string> | null;
+  profileImageName?: string | null;
+  profileImageMimeType?: string | null;
   role: BackendRole;
   isActive: boolean;
   loggedInAt: string | null;
@@ -307,6 +354,13 @@ export type FeePaymentMethod =
   | 'OTHER';
 
 export type FeePaymentStatus = 'PENDING' | 'CONFIRMED' | 'REVERSED';
+export type FeeCategory =
+  | 'TUITION'
+  | 'REGISTRATION'
+  | 'EXAMINATION'
+  | 'LIBRARY'
+  | 'ACCOMMODATION'
+  | 'OTHER';
 
 export interface AcademicPeriodRecord {
   id: string;
@@ -322,15 +376,28 @@ export interface FeeStructureRecord {
   id: string;
   name: string;
   description: string | null;
+  category: FeeCategory;
   amount: MoneyValue;
   academicPeriodId: string;
   programId: string | null;
+  studentId: string | null;
   status: FeeStructureStatus;
   dueDate: string | null;
   createdAt: string;
   updatedAt: string;
   academicPeriod: AcademicPeriodRecord;
   program: ProgramRecord | null;
+  student: {
+    id: string;
+    studentNumber: string | null;
+    program: string | null;
+    status: StudentRecord['status'];
+    user: {
+      firstName: string;
+      middleName: string | null;
+      surname: string;
+    };
+  } | null;
   _count?: {
     accounts: number;
   };
@@ -339,9 +406,11 @@ export interface FeeStructureRecord {
 export interface FeeStructureInput {
   name: string;
   description?: string | null;
+  category: FeeCategory;
   amount: number;
   academicPeriodId: string;
   programId?: string | null;
+  studentId?: string | null;
   status?: FeeStructureStatus;
   dueDate?: string | null;
 }
@@ -350,6 +419,7 @@ export interface FeeReceiptRecord {
   id: string;
   paymentId: string;
   receiptNumber: string;
+  category: FeeCategory;
   issuedAt: string;
   issuedById: string;
   issuedBy?: {
@@ -376,6 +446,33 @@ export interface FeePaymentRecord {
     id: string;
     firstName: string;
     surname: string;
+  };
+}
+
+export interface FeePaymentListRecord extends FeePaymentRecord {
+  studentFeeAccount: {
+    id: string;
+    amountDue: MoneyValue;
+    amountPaid: MoneyValue;
+    balance: MoneyValue;
+    status: FeeAccountStatus;
+    student: {
+      studentNumber: string | null;
+      program: string | null;
+      user: {
+        firstName: string;
+        middleName: string | null;
+        surname: string;
+        email: string;
+      };
+    };
+    feeStructure: {
+      name: string;
+      category: FeeCategory;
+      academicPeriodId: string;
+      programId: string | null;
+      studentId: string | null;
+    };
   };
 }
 
@@ -406,6 +503,49 @@ export interface FeeAccountRecord {
   payments: FeePaymentRecord[];
 }
 
+export interface StudentFeeAccountRecord {
+  id: string;
+  amountDue: MoneyValue;
+  amountPaid: MoneyValue;
+  balance: MoneyValue;
+  status: FeeAccountStatus;
+  createdAt: string;
+  student: {
+    studentNumber: string | null;
+    program: string | null;
+    user: {
+      firstName: string;
+      middleName: string | null;
+      surname: string;
+    };
+  };
+  feeStructure: {
+    name: string;
+    amount: MoneyValue;
+    dueDate: string | null;
+    academicPeriod: {
+      name: string;
+      academicYear: string;
+      semester: string;
+    };
+    program: {
+      name: string;
+    } | null;
+  };
+  payments: {
+    id: string;
+    amount: MoneyValue;
+    method: FeePaymentMethod;
+    reference: string | null;
+    status: FeePaymentStatus;
+    paidAt: string;
+    receipt: {
+      receiptNumber: string;
+      issuedAt: string;
+    } | null;
+  }[];
+}
+
 export interface FeeAccountListFilters {
   search?: string;
   feeStructureId?: string;
@@ -430,6 +570,7 @@ export interface FeePaymentInput {
 
 export interface FeePaymentListFilters {
   studentFeeAccountId?: string;
+  category?: FeeCategory;
   status?: FeePaymentStatus;
   method?: FeePaymentMethod;
 }
@@ -503,8 +644,17 @@ export async function apiRequest<T>(
 ): Promise<{ data: T; meta?: { pagination?: { page: number; limit: number; total: number; totalPages: number } } }> {
   const token = options.token === undefined ? getStoredToken() : options.token;
   const headers: Record<string, string> = {};
+  const formDataBody =
+    typeof FormData !== 'undefined' && options.body instanceof FormData
+      ? options.body
+      : undefined;
+  const isFormData = formDataBody !== undefined;
+  const requestBody: BodyInit | undefined =
+    options.body === undefined
+      ? undefined
+      : formDataBody ?? JSON.stringify(options.body);
 
-  if (options.body !== undefined) {
+  if (options.body !== undefined && !isFormData) {
     headers['Content-Type'] = 'application/json';
   }
 
@@ -518,7 +668,7 @@ export async function apiRequest<T>(
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method ?? 'GET',
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: requestBody,
     });
   } catch {
     throw new ApiClientError(
@@ -683,6 +833,106 @@ function buildQueryString(
   return query ? `?${query}` : '';
 }
 
+export async function listStudents(
+  filters: StudentListFilters = {},
+): Promise<StudentListPage> {
+  const query = buildQueryString({
+    page: filters.page === undefined ? undefined : String(filters.page),
+    limit: filters.limit === undefined ? undefined : String(filters.limit),
+    search: filters.search,
+    status: filters.status,
+    program: filters.program,
+  });
+  const { data, meta } = await apiRequest<StudentRecord[]>(
+    `/api/students${query}`,
+  );
+
+  return {
+    students: data,
+    pagination: meta?.pagination ?? {
+      page: filters.page ?? 1,
+      limit: filters.limit ?? data.length,
+      total: data.length,
+      totalPages: 1,
+    },
+  };
+}
+
+export async function createStudent(input: StudentInput): Promise<void> {
+  await apiRequest('/api/students', { method: 'POST', body: input });
+}
+
+export async function updateStudent(id: string, input: Partial<StudentInput>): Promise<StudentRecord> {
+  const { data } = await apiRequest<StudentRecord>(`/api/students/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
+  return data;
+}
+
+export async function updateStudentStatus(
+  id: string,
+  status: StudentRecord['status'],
+): Promise<StudentRecord> {
+  const { data } = await apiRequest<StudentRecord>(`/api/students/${id}/status`, {
+    method: 'PATCH',
+    body: { status },
+  });
+  return data;
+}
+
+export interface UserProfileInput {
+  firstName?: string;
+  middleName?: string | null;
+  surname?: string;
+  email?: string;
+  phone?: string | null;
+  jobTitle?: string | null;
+  department?: string | null;
+  officeLocation?: string | null;
+  bio?: string | null;
+  profileDetails?: Record<string, string>;
+}
+
+export async function updateMyProfile(input: UserProfileInput): Promise<AuthUser> {
+  const { data } = await apiRequest<AuthUser>('/api/users/me', {
+    method: 'PATCH',
+    body: input,
+  });
+  return data;
+}
+
+export async function uploadMyProfileImage(file: File, token: string): Promise<AuthUser> {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await fetch(`${API_BASE_URL}/api/users/me/profile-image`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const json = await response.json().catch(() => null);
+  if (!response.ok || !json?.success) {
+    throw new ApiClientError(
+      response.status,
+      json?.error?.code || 'REQUEST_FAILED',
+      json?.error?.message || `Request failed with status ${response.status}`,
+      json?.error?.details,
+    );
+  }
+  return json.data as AuthUser;
+}
+
+export async function getMyProfileImage(token: string): Promise<Blob | null> {
+  const response = await fetch(`${API_BASE_URL}/api/users/me/profile-image`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new ApiClientError(response.status, 'PROFILE_IMAGE_LOAD_FAILED', 'Unable to load profile image.');
+  }
+  return response.blob();
+}
+
 export async function listFeeStructures(
   filters: FeeStructureListFilters = {},
 ): Promise<FeeStructureRecord[]> {
@@ -759,6 +1009,14 @@ export async function listFeeAccounts(
   return data;
 }
 
+export async function listMyFeeAccounts(): Promise<StudentFeeAccountRecord[]> {
+  const { data } = await apiRequest<StudentFeeAccountRecord[]>(
+    '/api/payments/my-fee-accounts',
+  );
+
+  return data;
+}
+
 export async function generateFeeAccounts(
   feeStructureId: string,
 ): Promise<GenerateFeeAccountsResult> {
@@ -779,14 +1037,15 @@ export async function generateFeeAccounts(
 
 export async function listFeePayments(
   filters: FeePaymentListFilters = {},
-): Promise<FeePaymentRecord[]> {
+): Promise<FeePaymentListRecord[]> {
   const query = buildQueryString({
     studentFeeAccountId: filters.studentFeeAccountId,
+    category: filters.category,
     status: filters.status,
     method: filters.method,
   });
 
-  const { data } = await apiRequest<FeePaymentRecord[]>(
+  const { data } = await apiRequest<FeePaymentListRecord[]>(
     `/api/payments${query}`,
   );
 

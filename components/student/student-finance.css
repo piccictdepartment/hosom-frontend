@@ -617,6 +617,42 @@
   font-size: 12px;
 }
 
+.sf-loading {
+  padding: 14px 16px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 13px;
+}
+
+.sf-empty {
+  padding: 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  color: #64748b;
+  text-align: center;
+}
+
+.sf-empty h2 {
+  margin: 0 0 8px;
+  color: #1e3a8a;
+  font-size: 18px;
+}
+
+.sf-empty p {
+  max-width: 600px;
+  margin: 0 auto;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.sf-empty-inline {
+  border: 0;
+  border-radius: 0;
+}
+
 .sf-amount {
   display: block;
   margin: 20px 0;
@@ -684,5 +720,15 @@
 
   .sf-statement-total {
     font-size: 13px;
+  }
+}
+
+@media print {
+  .sf-export, .sf-tabs, .sf-help {
+    display: none !important;
+  }
+
+  .sf-page {
+    max-width: none;
   }
 }

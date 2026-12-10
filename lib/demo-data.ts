@@ -8,27 +8,27 @@ export const programmes = [
 
 export const roles = {
   student: { label: 'Student', person: 'Thoko Banda', id: 'HOSOM/2026/014', subtitle: 'Diploma in Theology', groups: [
-    { label: 'WORKSPACE', items: ['Overview', 'My Profile'] },
+    { label: 'WORKSPACE', items: ['Overview'] },
     { label: 'LEARNING', items: ['My Courses', 'Learning Space', 'Assessments', 'Timetable', 'Library'] },
     { label: 'ACADEMIC RECORDS', items: ['Results', 'Transcript'] },
-    { label: 'STUDENT SERVICES', items: ['Fees', 'Notifications'] },
+    { label: 'STUDENT SERVICES', items: ['Fees', 'Announcements', 'Events', 'Notifications'] },
   ] },
   lecturer: { label: 'Lecturer', person: 'Dr. Daniel Phiri', id: 'HOSOM/LEC/001', subtitle: 'Teaching workspace', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'My Courses', 'My Lecturer Profile'] },
     { label: 'TEACHING', items: ['Materials', 'Live Classes', 'Enrolled Students'] },
     { label: 'ASSESSMENT', items: ['Assignments', 'Quizzes & Exams', 'Submissions', 'Marks'] },
-    { label: 'COMMUNICATION', items: ['Announcements', 'Notifications'] },
+    { label: 'COMMUNICATION', items: ['Announcements', 'Events', 'Notifications'] },
   ] },
   secretariat: { label: 'Secretariat', person: 'Mary Tembo', id: 'HOSOM/SEC/001', subtitle: 'Student administration', groups: [
-    { label: 'WORKSPACE', items: ['Overview'] },
-    { label: 'STUDENT ADMINISTRATION', items: ['Applications', 'Admissions', 'Manage Students', 'Enrolment', 'Results Publication', 'Fees Collection'] },
+    { label: 'WORKSPACE', items: ['Dashboard'] },
+    { label: 'STUDENT ADMINISTRATION', items: ['Applications', 'Admissions', 'Manage Students', 'Enrolment', 'Results Publication'] },
     { label: 'RECORDS & REPORTS', items: ['Documents', 'Reports', 'Requisition'] },
-    { label: 'COMMUNICATION', items: ['Operations', 'Events', 'Announcements', 'Mailer'] },
+    { label: 'COMMUNICATION', items: ['Events', 'Announcements', 'Notifications', 'Mailer'] },
   ] },
   finance: { label: 'Finance', person: 'Peter Mwale', id: 'HOSOM/FIN/001', subtitle: 'Financial operations', groups: [
-    { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
+    { label: 'WORKSPACE', items: ['Dashboard', 'Mailer'] },
     { label: 'FINANCIAL OPERATIONS', items: ['Fee Accounts', 'Requisition', 'Receipts', 'Payments', 'Balances'] },
-    { label: 'INSIGHTS', items: ['Reports', 'Documents', 'Announcements', 'Events'] },
+    { label: 'INSIGHTS', items: ['Reports', 'Documents', 'Announcements', 'Events', 'Notifications'] },
   ] },
   administration: { label: 'Administration', person: 'Administration Team', id: 'HOSOM/ADM/001', subtitle: 'Institutional operations', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
@@ -38,12 +38,12 @@ export const roles = {
   'head-of-programs': { label: 'Head of Programs', person: 'Ruth Mbewe', id: 'HOSOM/HOP/001', subtitle: 'Academic management', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
     { label: 'ACADEMIC SETUP', items: ['Intake Management', 'Programmes', 'Courses', 'Lecturers', 'Enrolment Monitoring', 'Assessment Monitoring', 'Academic Progress'] },
-    { label: 'APPROVALS', items: ['Admission Approvals', 'Approvals', 'Exam Approval', 'Results Approval', 'Requisitions'] },
+    { label: 'APPROVALS', items: ['Admission Approvals', 'Approvals', 'Exam Approval', 'Results Approval'] },
     { label: 'INSIGHTS & COMMUNICATION', items: ['Reports', 'Operations', 'Events', 'Announcements'] },
   ] },
   'head-of-hosom': { label: 'Head of HOSOM', person: 'Head of HOSOM', id: 'HOSOM/HEAD/001', subtitle: 'School leadership', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
-    { label: 'LEADERSHIP', items: ['Approvals', 'Reports', 'Requisitions', 'Operations', 'Events', 'Announcements'] },
+    { label: 'LEADERSHIP', items: ['Approvals', 'Reports', 'Operations', 'Events', 'Announcements'] },
   ] },
   director: { label: 'Director / Chancellor', person: 'Samuel Phiri', id: 'HOSOM/DIR/001', subtitle: 'Executive oversight', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
@@ -80,8 +80,13 @@ export function sectionFor(role: RoleSlug, slug: string) {
   return sectionsFor(role).find(item => slugify(item) === slug);
 }
 
-export function portalHref(role: RoleSlug, section = 'Overview') {
-  return `/portal/${role}/${slugify(section)}`;
+export function portalHref(
+  role: RoleSlug,
+  section = 'Overview',
+) {
+  const routeSection =
+    role === 'finance' && section === 'Dashboard' ? 'Overview' : section;
+  return `/portal/${role}/${slugify(routeSection)}`;
 }
 
 export const courses = [

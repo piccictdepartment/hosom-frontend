@@ -1,0 +1,342 @@
+import { API_BASE_URL, TOKEN_STORAGE_KEY, apiRequest, type BackendRole } from './api';
+
+export type CommunicationAudience = 'ALL_USERS' | 'STUDENTS' | 'STAFF' | 'SPECIFIC_USERS';
+export type AnnouncementCategory =
+  | 'ACADEMIC_RESULTS'
+  | 'ACADEMIC_CALENDAR'
+  | 'POLICY_CHANGE'
+  | 'GENERAL'
+  | 'STAFF'
+  | 'GRADUATION'
+  | 'FINANCE'
+  | 'OTHER';
+
+export interface RecipientRecord {
+  id: string;
+  firstName: string;
+  middleName: string | null;
+  surname: string;
+  email?: string;
+  role: BackendRole;
+  fullName?: string;
+}
+
+export interface AnnouncementRecord {
+  id: string;
+  title: string;
+  body: string;
+  category: AnnouncementCategory;
+  audience: CommunicationAudience;
+  status: 'PUBLISHED' | 'ARCHIVED';
+  publishedAt: string;
+  expiresAt: string | null;
+  createdBy: {
+    id: string;
+    firstName: string;
+    middleName: string | null;
+    surname: string;
+    role: BackendRole;
+  };
+  requisition: { id: string; requestNumber: string; title: string } | null;
+  _count: { recipients: number };
+}
+
+export type EventStatus =
+  | 'DRAFT'
+  | 'PENDING_DIRECTOR'
+  | 'DIRECTOR_RETURNED'
+  | 'PENDING_FINANCE'
+  | 'FINANCE_RETURNED'
+  | 'FINANCE_REVIEWED'
+  | 'SCHEDULED'
+  | 'PARTIALLY_PAID'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'REJECTED';
+
+export type EventCategory =
+  | 'ACADEMIC'
+  | 'STUDENT'
+  | 'STAFF'
+  | 'GRADUATION'
+  | 'GENERAL'
+  | 'OTHER';
+
+export interface EventRecord {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  spoc: string;
+  startsAt: string;
+  endsAt: string | null;
+  category: EventCategory;
+  audience: CommunicationAudience;
+  requiresDirectorApproval: boolean;
+  requiresPayment: boolean;
+  amount: number | string;
+  amountPaid: number | string;
+  beneficiaryName: string | null;
+  destinationProvider: string | null;
+  destinationAccount: string | null;
+  status: EventStatus;
+  createdById: string;
+  createdBy: {
+    id: string;
+    firstName: string;
+    middleName: string | null;
+    surname: string;
+    role: BackendRole;
+  };
+  recipients: { user: RecipientRecord }[];
+  approvalLogs: {
+    id: string;
+    actorRole: BackendRole;
+    action: string;
+    fromStatus: EventStatus;
+    toStatus: EventStatus;
+    note: string | null;
+    createdAt: string;
+    actor: RecipientRecord;
+  }[];
+  payments: {
+    id: string;
+    amount: number | string;
+    method: string;
+    reference: string | null;
+    notes: string | null;
+    paidAt: string;
+    receiptOriginalName: string;
+    receiptMimeType: string;
+    receiptSizeBytes: number;
+    recordedBy: RecipientRecord;
+  }[];
+  createdAt: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  title: string;
+  message: string;
+  type: 'ANNOUNCEMENT' | 'EVENT' | 'WORKFLOW';
+  entityType: string | null;
+  entityId: string | null;
+  href: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface PageResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface NotificationPage {
+  items: NotificationRecord[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  unreadCount: number;
+}
+
+const queryString = (params: Record<string, string | number | boolean | undefined>) => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  });
+  return query.size ? `?${query.toString()}` : '';
+};
+
+export async function searchCommunicationRecipients(search: string) {
+  const { data } = await apiRequest<RecipientRecord[]>(
+    `/api/communications/recipients${queryString({ search })}`,
+  );
+  return data;
+}
+
+export async function listAnnouncements(params: {
+  category?: AnnouncementCategory;
+  page?: number;
+  limit?: number;
+} = {}) {
+  const { data } = await apiRequest<PageResult<AnnouncementRecord>>(
+    `/api/communications/announcements${queryString(params)}`,
+  );
+  return data;
+}
+
+export async function createAnnouncement(input: {
+  title: string;
+  body: string;
+  category: AnnouncementCategory;
+  audience: CommunicationAudience;
+  recipientIds: string[];
+  expiresAt?: string;
+}) {
+  const { data } = await apiRequest<AnnouncementRecord>('/api/communications/announcements', {
+    method: 'POST',
+    body: input,
+  });
+  return data;
+}
+
+export async function createRequisitionAnnouncement(
+  requisitionId: string,
+  input: {
+    title: string;
+    body: string;
+    category: AnnouncementCategory;
+    audience: CommunicationAudience;
+    recipientIds: string[];
+    expiresAt?: string;
+  },
+) {
+  const { data } = await apiRequest<AnnouncementRecord>(
+    `/api/communications/announcements/from-requisition/${requisitionId}`,
+    { method: 'POST', body: input },
+  );
+  return data;
+}
+
+export async function listEvents(params: {
+  category?: EventCategory;
+  status?: EventStatus;
+  page?: number;
+  limit?: number;
+} = {}) {
+  const { data } = await apiRequest<PageResult<EventRecord>>(
+    `/api/communications/events${queryString(params)}`,
+  );
+  return data;
+}
+
+export async function createEvent(input: {
+  title: string;
+  description: string;
+  location: string;
+  spoc: string;
+  startsAt: string;
+  endsAt?: string;
+  category: EventCategory;
+  audience: CommunicationAudience;
+  recipientIds: string[];
+  requiresDirectorApproval: boolean;
+  requiresPayment: boolean;
+  amount: number;
+  beneficiaryName?: string;
+  destinationProvider?: string;
+  destinationAccount?: string;
+}) {
+  const { data } = await apiRequest<EventRecord>('/api/communications/events', {
+    method: 'POST',
+    body: input,
+  });
+  return data;
+}
+
+export async function eventAction(
+  id: string,
+  action: 'submit' | 'director-review' | 'finance-review' | 'status',
+  body: Record<string, unknown> = {},
+) {
+  const { data } = await apiRequest<EventRecord>(`/api/communications/events/${id}/${action}`, {
+    method: 'POST',
+    body,
+  });
+  return data;
+}
+
+export async function recordEventPayment(
+  id: string,
+  input: {
+    amount: number;
+    method: string;
+    reference?: string;
+    notes?: string;
+    paidAt?: string;
+    receipt: File;
+  },
+) {
+  const formData = new FormData();
+  Object.entries(input).forEach(([key, value]) => {
+    if (value !== undefined) formData.append(key, value instanceof File ? value : String(value));
+  });
+  const token = typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  const response = await fetch(`${API_BASE_URL}/api/communications/events/${id}/payments`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  const json = await response.json().catch(() => null);
+  if (!response.ok || !json?.success) {
+    throw new Error(json?.error?.message || `Request failed with status ${response.status}`);
+  }
+  return json.data as EventRecord;
+}
+
+export async function downloadEventPaymentReceipt(eventId: string, paymentId: string, fileName: string) {
+  const token = typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  const response = await fetch(
+    `${API_BASE_URL}/api/communications/events/${eventId}/payments/${paymentId}/receipt`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  );
+  if (!response.ok) {
+    const json = await response.json().catch(() => null);
+    throw new Error(json?.error?.message || `Download failed with status ${response.status}`);
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function listNotifications(params: { page?: number; limit?: number; unreadOnly?: boolean } = {}) {
+  const { data } = await apiRequest<NotificationPage>(
+    `/api/notifications${queryString(params)}`,
+  );
+  return data;
+}
+
+export async function getUnreadNotificationCount() {
+  const { data } = await apiRequest<{ unreadCount: number }>('/api/notifications/unread-count');
+  return data.unreadCount;
+}
+
+export async function markNotificationRead(id: string) {
+  const { data } = await apiRequest<NotificationRecord>(`/api/notifications/${id}/read`, {
+    method: 'PATCH',
+  });
+  return data;
+}
+
+export async function markAllNotificationsRead() {
+  const { data } = await apiRequest<{ updated: number }>('/api/notifications/read-all', {
+    method: 'POST',
+  });
+  return data;
+}
+
+export async function getSecretariatDashboard() {
+  const { data } = await apiRequest<{
+    applications: number;
+    applicationsAwaitingReview: number;
+    applicationsProcessed: number;
+    batchesAwaitingApproval: number;
+    approvedBatches: number;
+    finalizedBatches: number;
+    admittedCandidates: number;
+    enrolledCandidates: number;
+    activeStudents: number;
+    totalStudents: number;
+    pendingRequisitions: number;
+    completedRequisitions: number;
+    pendingEvents: number;
+    completedEvents: number;
+    announcements: number;
+    unreadNotifications: number;
+    archivedDocuments: number;
+  }>('/api/communications/dashboard');
+  return data;
+}

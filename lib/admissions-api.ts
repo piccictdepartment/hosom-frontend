@@ -1,5 +1,10 @@
 
-import { apiRequest } from "@/lib/api";
+import {
+  API_BASE_URL,
+  ApiClientError,
+  apiRequest,
+  getStoredToken,
+} from "@/lib/api";
 
 // ======================================================
 // ADMISSIONS TYPES
@@ -201,6 +206,12 @@ export interface AdmissionApplication {
     studentNumber?: string | null;
     status: string;
   } | null;
+  notifications?: Array<{
+    id: string;
+    notificationType: string;
+    status: "PENDING" | "SENT" | "FAILED";
+    sentAt?: string | null;
+  }>;
 }
 
 // ======================================================
@@ -451,12 +462,36 @@ export const admissionsApi = {
       batchId: string;
       admissions: Array<{
         applicationId: string;
-        userId: string;
-        studentId: string;
-        studentNumber: string;
       }>;
     }>(
       `/api/admissions/selection-batches/${encodeURIComponent(batchId)}/finalise`,
+    );
+  },
+
+  admitApplications(batchId: string, applicationIds: string[]) {
+    return post<{
+      batchId: string;
+      admittedCount: number;
+      admissions: Array<{ applicationId: string }>;
+    }>(
+      `/api/admissions/selection-batches/${encodeURIComponent(batchId)}/admit`,
+      { applicationIds },
+    );
+  },
+
+  sendAdmissionNotifications(batchId: string) {
+    return post<{
+      sentCount: number;
+      failedCount: number;
+      failures: Array<{ applicationReference: string; reason: string }>;
+    }>(
+      `/api/admissions/selection-batches/${encodeURIComponent(batchId)}/notifications`,
+    );
+  },
+
+  forwardToEnrolment(batchId: string) {
+    return post<{ forwardedCount: number }>(
+      `/api/admissions/selection-batches/${encodeURIComponent(batchId)}/forward-to-enrolment`,
     );
   },
 
@@ -473,5 +508,39 @@ export const admissionsApi = {
         studentNumber: string;
       }>;
     }>("/api/admissions/enrol", { applicationIds });
+  },
+
+  async downloadApplicationDocument(applicationId: string, documentId: string) {
+    const token = getStoredToken();
+    if (!token) {
+      throw new Error("Sign in to view application documents.");
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${API_BASE_URL}/api/admissions/applications/${encodeURIComponent(applicationId)}/documents/${encodeURIComponent(documentId)}/download`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+    } catch {
+      throw new Error(`Could not reach backend server at ${API_BASE_URL}.`);
+    }
+
+    if (!response.ok) {
+      const json = await response.json().catch(() => null);
+      throw new ApiClientError(
+        response.status,
+        json?.error?.code || "DOCUMENT_DOWNLOAD_FAILED",
+        json?.error?.message || "Could not load this application document.",
+      );
+    }
+
+    const objectUrl = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   },
 };

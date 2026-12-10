@@ -7,6 +7,7 @@ import { Brand } from '@/components/site/brand';
 import { useAuth } from '@/components/providers/auth-provider';
 import { roleEnumToSlug } from '@/lib/api';
 import { portalHref, roles, type RoleSlug } from '@/lib/demo-data';
+import { NotificationBell } from '@/components/portal/notifications-workspace';
 
 export function PortalShell({ role, children }: { role: RoleSlug; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -86,6 +87,18 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
               })}
             </div>
           ))}
+          <div className="nav-group nav-profile-group">
+            <span className="nav-group-label">ACCOUNT</span>
+            <Link
+              href={portalHref(role, 'My Profile')}
+              onClick={() => setOpen(false)}
+              className={pathname === portalHref(role, 'My Profile') ? 'active' : ''}
+              aria-current={pathname === portalHref(role, 'My Profile') ? 'page' : undefined}
+            >
+              <span className="nav-icon" aria-hidden="true">◉</span>
+              My Profile
+            </Link>
+          </div>
         </nav>
         <div className="side-bottom">
           {user ? (
@@ -127,6 +140,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
           </div>
           <div className="topbar-right">
             <span className="demo-tag">{user ? 'LIVE API' : 'DEMO VIEW'}</span>
+            <NotificationBell />
             <div className="topbar-user">
               <strong>{displayName}</strong>
               <small>{displayIdentifier}</small>
