@@ -40,6 +40,180 @@ function Empty({ message }: { message: string }) {
   return <div className="flow-empty">{message}</div>;
 }
 
+function escapeReceiptHtml(value: string | number | null | undefined) {
+  return String(value ?? 'Not provided')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+async function receiptPdfBlob(account: FeeAccountRecord, payment: FeePaymentRecord) {
+  const receipt = payment.receipt;
+
+  if (!receipt) return null;
+
+  const logo = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = '/images/picc-logo.png';
+  });
+  const logoCanvas = document.createElement('canvas');
+  logoCanvas.width = 96;
+  logoCanvas.height = 96;
+  const logoContext = logoCanvas.getContext('2d');
+
+  if (!logoContext) throw new Error('Unable to prepare the PICC logo for the receipt.');
+
+  logoContext.fillStyle = '#ffffff';
+  logoContext.fillRect(0, 0, logoCanvas.width, logoCanvas.height);
+  logoContext.drawImage(logo, 0, 0, logoCanvas.width, logoCanvas.height);
+  const logoBlob = await new Promise<Blob | null>((resolve) =>
+    logoCanvas.toBlob(resolve, 'image/jpeg', 0.9),
+  );
+
+  if (!logoBlob) throw new Error('Unable to prepare the PICC logo for the receipt.');
+
+  const logoBytes = new Uint8Array(await logoBlob.arrayBuffer());
+
+  const student = account.student?.user;
+  const studentName = student
+    ? [student.firstName, student.middleName, student.surname].filter(Boolean).join(' ')
+    : account.student?.studentNumber || 'Student';
+  const issuedBy = receipt.issuedBy
+    ? `${receipt.issuedBy.firstName} ${receipt.issuedBy.surname}`
+    : 'HOSOM Finance';
+  const formatDate = (value: string) =>
+    new Date(value).toLocaleString('en-GB', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  const method =
+    ({
+      CASH: 'Cash',
+      BANK_TRANSFER: 'Bank transfer',
+      AIRTEL_MONEY: 'Airtel Money',
+      TNM_MPAMBA: 'TNM Mpamba',
+      OTHER: 'Other',
+    })[payment.method] || payment.method;
+  const amount = `MWK ${Number(payment.amount || 0).toLocaleString('en-GB')}`;
+  const pdfText = (value: string | number | null | undefined) =>
+    String(value ?? '-')
+      .normalize('NFKD')
+      .replace(/[^\x20-\x7E]/g, '')
+      .replace(/[\\()]/g, '\\$&');
+  const row = (label: string, value: string, y: number) =>
+    `BT /F1 10 Tf 58 ${y} Td (${pdfText(label)}) Tj ET BT /F1 10 Tf 245 ${y} Td (${pdfText(value)}) Tj ET`;
+  const content = [
+    '0.08 0.23 0.54 rg',
+    'q 72 0 0 72 58 737 cm /Im1 Do Q',
+    'BT /F2 11 Tf 148 790 Td (PICC - HOSOM FINANCE) Tj ET',
+    'BT /F2 20 Tf 148 740 Td (Official Payment Receipt) Tj ET',
+    '0.15 0.39 0.82 RG 58 715 m 537 715 l S',
+    'BT /F1 9 Tf 320 790 Td (RECEIPT NUMBER) Tj ET',
+    `BT /F2 10 Tf 320 770 Td (${pdfText(receipt.receiptNumber)}) Tj ET`,
+    row('Student', studentName, 680),
+    row('Student number', account.student?.studentNumber || '—', 650),
+    row('Fee structure', account.feeStructure?.name || '—', 620),
+    row('Payment method', method, 590),
+    row('Payment reference', payment.reference || '—', 560),
+    row('Payment date', formatDate(payment.paidAt), 530),
+    row('Receipt issued', formatDate(receipt.issuedAt), 500),
+    row('Recorded by', issuedBy, 470),
+    '0.1 0.4 0.2 rg',
+    `BT /F2 17 Tf 58 410 Td (Amount paid: ${pdfText(amount)}) Tj ET`,
+    '0.4 0.45 0.52 rg',
+    'BT /F1 9 Tf 58 80 Td (This receipt was generated from the PICC HOSOM Finance system.) Tj ET',
+  ].join('\n');
+  const encode = (value: string) => new TextEncoder().encode(value);
+  const combine = (parts: Uint8Array[]) => {
+    const output = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
+    let position = 0;
+    parts.forEach((part) => {
+      output.set(part, position);
+      position += part.length;
+    });
+    return output;
+  };
+  const contentBytes = encode(content);
+  const objects = [
+    encode('<< /Type /Catalog /Pages 2 0 R >>'),
+    encode('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+    encode('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Im1 6 0 R >> >> /Contents 7 0 R >>'),
+    encode('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+    encode('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'),
+    combine([
+      encode(`<< /Type /XObject /Subtype /Image /Width 96 /Height 96 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logoBytes.length} >>\nstream\n`),
+      logoBytes,
+      encode('\nendstream'),
+    ]),
+    encode(`<< /Length ${contentBytes.length} >>\nstream\n${content}\nendstream`),
+  ];
+  const pdfParts: Uint8Array[] = [encode('%PDF-1.4\n')];
+  const offsets = [0];
+  let length = pdfParts[0].length;
+  objects.forEach((object, index) => {
+    offsets.push(length);
+    const objectBytes = combine([encode(`${index + 1} 0 obj\n`), object, encode('\nendobj\n')]);
+    pdfParts.push(objectBytes);
+    length += objectBytes.length;
+  });
+  const xrefOffset = length;
+  let trailer = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.slice(1).forEach((offset) => {
+    trailer += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  trailer += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  pdfParts.push(encode(trailer));
+
+  return new Blob([combine(pdfParts).buffer as ArrayBuffer], { type: 'application/pdf' });
+}
+
+async function downloadReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
+  const receipt = payment.receipt;
+  const pdf = await receiptPdfBlob(account, payment);
+
+  if (!receipt || !pdf) return;
+
+  const url = URL.createObjectURL(pdf);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${receipt.receiptNumber}.pdf`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function viewReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
+  const receipt = payment.receipt;
+  if (!receipt) return;
+
+  const receiptWindow = window.open('', '_blank', 'width=800,height=700');
+  if (!receiptWindow) return;
+
+  const student = account.student?.user;
+  const studentName = student
+    ? [student.firstName, student.middleName, student.surname].filter(Boolean).join(' ')
+    : account.student?.studentNumber || 'Student';
+  const method =
+    ({ CASH: 'Cash', BANK_TRANSFER: 'Bank transfer', AIRTEL_MONEY: 'Airtel Money', TNM_MPAMBA: 'TNM Mpamba', OTHER: 'Other' })[
+      payment.method
+    ] || payment.method;
+  const date = (value: string) =>
+    new Date(value).toLocaleString('en-GB', {
+      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+  const row = (label: string, value: string | number | null | undefined) =>
+    `<div class="row"><strong>${escapeReceiptHtml(label)}</strong><span>${escapeReceiptHtml(value)}</span></div>`;
+
+  receiptWindow.document.write(`<!doctype html><html><head><title>Receipt ${escapeReceiptHtml(receipt.receiptNumber)}</title><style>body{font-family:Arial,sans-serif;color:#222;max-width:720px;margin:40px auto;padding:24px}.receipt{border:1px solid #ddd;padding:32px}.receipt-header{display:flex;align-items:center;gap:16px;border-bottom:2px solid #1d4ed8;padding-bottom:18px}.receipt-logo{width:72px;height:72px;object-fit:contain}.receipt-header h1{margin:0}.muted{color:#666;margin:4px 0 0}.receipt-number{font-size:20px;font-weight:bold;margin:24px 0}.row{display:flex;justify-content:space-between;gap:20px;padding:12px 0;border-bottom:1px solid #eee}.amount{font-size:24px;font-weight:bold;margin-top:24px}.footer{margin-top:36px;text-align:center;color:#666;font-size:12px}@media print{body{margin:0;padding:0}.receipt{border:none}}</style></head><body><div class="receipt"><div class="receipt-header"><img class="receipt-logo" src="/images/picc-logo.png" alt="PICC logo"/><div><h1>PICC - HOSOM</h1><p class="muted">Official Fee Payment Receipt</p></div></div><div class="receipt-number">${escapeReceiptHtml(receipt.receiptNumber)}</div>${row('Student', studentName)}${row('Student number', account.student?.studentNumber)}${row('Fee structure', account.feeStructure?.name)}${row('Academic period', account.feeStructure?.academicPeriod?.name)}${row('Payment date', date(payment.paidAt))}${row('Payment method', method)}${row('Reference', payment.reference)}<div class="amount">Amount received: ${escapeReceiptHtml(`MWK ${Number(payment.amount || 0).toLocaleString('en-GB')}`)}</div>${row('Payment status', payment.status)}${row('Outstanding balance', `MWK ${Number(account.balance || 0).toLocaleString('en-GB')}`)}<div class="footer">This receipt confirms that the payment above was recorded in the PICC HOSOM fee management system.</div></div></body></html>`);
+  receiptWindow.document.close();
+}
+
 function WorkflowIntro({
   title,
   detail,
@@ -1162,6 +1336,23 @@ function FinanceWorkflow({ role, section }: { role: RoleSlug; section: string })
                           <p>
                             Receipt issued: {formatDate(payment.receipt?.issuedAt)}
                           </p>
+
+                          <div className="flow-actions">
+                            <button
+                              className="flow-outline"
+                              type="button"
+                              onClick={() => viewReceipt(account, payment)}
+                            >
+                              View receipt
+                            </button>
+                            <button
+                              className="flow-outline"
+                              type="button"
+                              onClick={() => downloadReceipt(account, payment)}
+                            >
+                              Download PDF
+                            </button>
+                          </div>
                         </div>
 
                         <Status value="Confirmed" />

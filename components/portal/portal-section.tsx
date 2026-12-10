@@ -172,7 +172,10 @@ export function PortalSection({
     return <NotificationsWorkspace role={role} />;
   }
 
-  // Shared learning and account sections.
+  if (section === 'Fees Collection' || section === 'Fee Accounts') {
+    return <FeeAccountsWorkspace />;
+  }
+
   if (supportsLearningContent(role, section)) {
     return <LearningContent role={role} section={section} />;
   }

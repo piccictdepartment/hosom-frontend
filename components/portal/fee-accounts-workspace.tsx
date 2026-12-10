@@ -23,6 +23,7 @@ import {
 import { portalHref } from '@/lib/demo-data';
 import {
   createFeeStructure,
+  deleteFeeStructure,
   generateFeeAccounts,
   listAcademicPeriods,
   listFeeAccounts,
@@ -306,6 +307,20 @@ function printReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
             border: 1px solid #ddd;
             padding: 32px;
           }
+          .receipt-header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            border-bottom: 2px solid #1d4ed8;
+            padding-bottom: 18px;
+          }
+          .receipt-logo {
+            width: 72px;
+            height: 72px;
+            object-fit: contain;
+          }
+          .receipt-header h1 { margin: 0; }
+          .receipt-header .muted { margin: 4px 0 0; }
           h1 { margin-bottom: 4px; }
           .muted { color: #666; }
           .receipt-number {
@@ -339,8 +354,13 @@ function printReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
       </head>
       <body>
         <div class="receipt">
-          <h1>HOSOM</h1>
-          <p class="muted">Official Fee Payment Receipt</p>
+          <div class="receipt-header">
+            <img class="receipt-logo" src="/images/picc-logo.png" alt="PICC logo" />
+            <div>
+              <h1>PICC - HOSOM</h1>
+              <p class="muted">Official Fee Payment Receipt</p>
+            </div>
+          </div>
 
           <div class="receipt-number">
             ${escapeHtml(receipt.receiptNumber)}
@@ -748,25 +768,31 @@ export function FeeAccountsWorkspace() {
     setPaymentAccount(null);
     setError('');
     setNotice('');
-    window.requestAnimationFrame(() => {
-      document
-        .getElementById('fee-structure-form')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function startIndividualFee(studentId: string) {
-    openCreateStructureForm();
-    setStructureForm((current) => ({
-      ...current,
-      scope: 'STUDENT',
-      studentId,
-    }));
-    window.requestAnimationFrame(() => {
-      document
-        .getElementById('fee-structure-form')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+  async function handleDeleteStructure(structure: FeeStructureRecord) {
+    if (
+      !window.confirm(
+        `Delete fee structure "${structure.name}"? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+
+    setNotice('');
+
+    try {
+      await deleteFeeStructure(structure.id);
+      setNotice(`Fee structure "${structure.name}" has been deleted.`);
+      await loadData();
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : 'Failed to delete fee structure.',
+      );
+    }
   }
 
   function openEditStructureForm(structure: FeeStructureRecord) {
@@ -794,6 +820,7 @@ export function FeeAccountsWorkspace() {
     setPaymentAccount(null);
     setError('');
     setNotice('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function closeStructureForm() {
@@ -988,11 +1015,7 @@ export function FeeAccountsWorkspace() {
     setShowGenerateForm(false);
     setError('');
     setNotice('');
-    window.requestAnimationFrame(() => {
-      document
-        .getElementById('fee-payment-form')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function closePaymentForm() {
@@ -1546,42 +1569,214 @@ export function FeeAccountsWorkspace() {
       )}
 
       {paymentAccount && (
-        <form id="fee-payment-form" className="flow-form" onSubmit={handleRecordPayment}>
-          <div className="flow-item-top">
-            <div>
-              <h3>Record Student Payment</h3>
-              <p>
-                {paymentAccount.student.user.firstName}{' '}
-                {paymentAccount.student.user.middleName
-                  ? `${paymentAccount.student.user.middleName} `
-                  : ''}
-                {paymentAccount.student.user.surname}
-              </p>
-              <p>
-                Student number:{' '}
-                {paymentAccount.student.studentNumber || 'Not assigned'}
-              </p>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Record Student Payment"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !savingPayment) {
+              closePaymentForm();
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 50,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            overflowY: 'auto',
+          }}
+        >
+          <form
+            className="flow-form"
+            onSubmit={handleRecordPayment}
+            style={{
+              width: '100%',
+              maxWidth: '38rem',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              backgroundColor: '#ffffff',
+              borderRadius: '1rem',
+              border: '1px solid #e2e8f0',
+              boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.25)',
+              padding: '1.5rem',
+              margin: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1.25rem',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '1rem',
+                paddingBottom: '1rem',
+                borderBottom: '1px solid #e2e8f0',
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.08em',
+                    textTransform: 'uppercase',
+                    color: '#64748b',
+                    marginBottom: '0.25rem',
+                  }}
+                >
+                  Fee Collection
+                </div>
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: '1.2rem',
+                    fontWeight: 700,
+                    color: '#0f172a',
+                  }}
+                >
+                  Record Student Payment
+                </h3>
+                <p
+                  style={{
+                    margin: '0.35rem 0 0',
+                    fontSize: '0.9rem',
+                    fontWeight: 600,
+                    color: '#334155',
+                  }}
+                >
+                  {paymentAccount.student.user.firstName}{' '}
+                  {paymentAccount.student.user.middleName
+                    ? `${paymentAccount.student.user.middleName} `
+                    : ''}
+                  {paymentAccount.student.user.surname}
+                </p>
+                <p
+                  style={{
+                    margin: '0.15rem 0 0',
+                    fontSize: '0.8rem',
+                    color: '#64748b',
+                  }}
+                >
+                  Student number:{' '}
+                  {paymentAccount.student.studentNumber || 'Not assigned'}
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                }}
+              >
+                <AccountStatus status={paymentAccount.status} />
+                <button
+                  type="button"
+                  onClick={closePaymentForm}
+                  disabled={savingPayment}
+                  aria-label="Close payment modal"
+                  style={{
+                    width: '2rem',
+                    height: '2rem',
+                    borderRadius: '9999px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#f8fafc',
+                    color: '#475569',
+                    fontSize: '1.1rem',
+                    lineHeight: 1,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             </div>
 
-            <AccountStatus status={paymentAccount.status} />
-          </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: '0.75rem',
+              }}
+            >
+              <div
+                style={{
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '0.625rem',
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: '0.72rem',
+                    color: '#64748b',
+                    marginBottom: '0.25rem',
+                  }}
+                >
+                  Amount due
+                </span>
+                <strong style={{ fontSize: '0.95rem', color: '#0f172a' }}>
+                  {money(paymentAccount.amountDue)}
+                </strong>
+              </div>
 
-          <div className="flow-stats">
-            <div>
-              <span>Amount due</span>
-              <strong>{money(paymentAccount.amountDue)}</strong>
-            </div>
+              <div
+                style={{
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '0.625rem',
+                  backgroundColor: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: '0.72rem',
+                    color: '#15803d',
+                    marginBottom: '0.25rem',
+                  }}
+                >
+                  Already paid
+                </span>
+                <strong style={{ fontSize: '0.95rem', color: '#166534' }}>
+                  {money(paymentAccount.amountPaid)}
+                </strong>
+              </div>
 
-            <div>
-              <span>Already paid</span>
-              <strong>{money(paymentAccount.amountPaid)}</strong>
+              <div
+                style={{
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '0.625rem',
+                  backgroundColor: '#fffbeb',
+                  border: '1px solid #fde68a',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: '0.72rem',
+                    color: '#b45309',
+                    marginBottom: '0.25rem',
+                  }}
+                >
+                  Outstanding
+                </span>
+                <strong style={{ fontSize: '0.95rem', color: '#92400e' }}>
+                  {money(paymentAccount.balance)}
+                </strong>
+              </div>
             </div>
-
-            <div>
-              <span>Outstanding balance</span>
-              <strong>{money(paymentAccount.balance)}</strong>
-            </div>
-          </div>
 
           {Number(paymentAccount.balance) <= 0 ? (
             <p className="flow-success">
@@ -1707,7 +1902,8 @@ export function FeeAccountsWorkspace() {
               </div>
             </>
           )}
-        </form>
+          </form>
+        </div>
       )}
 
       <section className="fee-account-register-layout">
@@ -2095,6 +2291,15 @@ export function FeeAccountsWorkspace() {
                     {structure.status === 'ACTIVE'
                       ? 'Deactivate'
                       : 'Activate'}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="flow-outline"
+                    style={{ color: '#dc2626', borderColor: '#fecaca' }}
+                    onClick={() => void handleDeleteStructure(structure)}
+                  >
+                    Delete
                   </button>
                 </div>
               </article>

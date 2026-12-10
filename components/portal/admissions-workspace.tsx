@@ -239,19 +239,25 @@ function StatusLabel({ status }: { status: string }) {
   const normalized = status.toUpperCase();
 
   let className = "aw-status aw-status-neutral";
+  let dotColor = "#64748b";
 
   if (
-    ["VERIFIED", "APPROVED", "ADMITTED", "ENROLLED", "FINALIZED"].includes(
-      normalized,
-    )
+    [
+      "VERIFIED",
+      "APPROVED",
+      "ADMITTED",
+      "ENROLLED",
+      "FINALIZED",
+      "SELECTED",
+    ].includes(normalized)
   ) {
     className = "aw-status aw-status-success";
+    dotColor = "#16a34a";
   } else if (
-    ["REJECTED", "NOT_QUALIFIED", "CLOSED", "WITHDRAWN"].includes(
-      normalized,
-    )
+    ["REJECTED", "NOT_QUALIFIED", "CLOSED", "WITHDRAWN"].includes(normalized)
   ) {
     className = "aw-status aw-status-danger";
+    dotColor = "#dc2626";
   } else if (
     [
       "SUBMITTED",
@@ -263,9 +269,47 @@ function StatusLabel({ status }: { status: string }) {
     ].includes(normalized)
   ) {
     className = "aw-status aw-status-warning";
+    dotColor = "#d97706";
   }
 
-  return <span className={className}>{formatStatus(status)}</span>;
+  const friendlyLabels: Record<string, string> = {
+    SUBMITTED_FOR_APPROVAL: "Pending Approval",
+    AWAITING_APPROVAL: "Awaiting Approval",
+    RETURNED_FOR_CORRECTION: "Returned for Correction",
+    UNDER_REVIEW: "Under Review",
+    NOT_QUALIFIED: "Not Qualified",
+  };
+
+  const label = friendlyLabels[normalized] ?? formatStatus(status);
+
+  return (
+    <span
+      className={className}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "0.4rem",
+        padding: "0.2rem 0.6rem",
+        borderRadius: "9999px",
+        fontSize: "0.75rem",
+        fontWeight: 600,
+        letterSpacing: "0.01em",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          width: "0.45rem",
+          height: "0.45rem",
+          borderRadius: "9999px",
+          backgroundColor: dotColor,
+          flexShrink: 0,
+        }}
+      />
+      {label}
+    </span>
+  );
 }
 
 function EmptyState({
@@ -276,10 +320,60 @@ function EmptyState({
   description: string;
 }) {
   return (
-    <div className="aw-empty">
-      <div className="aw-empty-icon">⌕</div>
-      <h3>{title}</h3>
-      <p>{description}</p>
+    <div
+      className="aw-empty"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        padding: "2.5rem 1.5rem",
+        margin: "0.75rem 0",
+        borderRadius: "0.75rem",
+        border: "1px dashed #cbd5e1",
+        backgroundColor: "#f8fafc",
+        gap: "0.5rem",
+      }}
+    >
+      <div
+        className="aw-empty-icon"
+        style={{
+          width: "2.75rem",
+          height: "2.75rem",
+          borderRadius: "9999px",
+          backgroundColor: "#e2e8f0",
+          color: "#475569",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: "1.25rem",
+          marginBottom: "0.25rem",
+        }}
+      >
+        ⌕
+      </div>
+      <h3
+        style={{
+          margin: 0,
+          fontSize: "1rem",
+          fontWeight: 600,
+          color: "#0f172a",
+        }}
+      >
+        {title}
+      </h3>
+      <p
+        style={{
+          margin: 0,
+          maxWidth: "28rem",
+          fontSize: "0.875rem",
+          lineHeight: 1.5,
+          color: "#64748b",
+        }}
+      >
+        {description}
+      </p>
     </div>
   );
 }
@@ -579,23 +673,26 @@ export function AdmissionsWorkspace({ role, section }: Props) {
     return counts;
   }, [matchingAdmissionCandidates]);
 
-  const filteredAdmissionCandidates = useMemo(
-    () =>
-      admissionCategory === "ALL"
-        ? matchingAdmissionCandidates
-        : matchingAdmissionCandidates.filter(
-            ({ application }) =>
-              getAdmissionCategory(application.status) === admissionCategory,
-          ),
-    [matchingAdmissionCandidates, admissionCategory],
-  );
+  const batchedApplicationIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const batch of batches) {
+      if (batch.status === "REJECTED" || batch.status === "RETURNED") continue;
+      for (const selection of batch.selections ?? []) {
+        const appId = selection.applicationId ?? selection.application?.id;
+        if (appId) ids.add(appId);
+      }
+    }
+    return ids;
+  }, [batches]);
 
-  const readyAdmissionCandidates = useMemo(
+  const verifiedApplications = useMemo(
     () =>
-      filteredAdmissionCandidates.filter(({ application }) =>
-        ["APPROVED", "VERIFIED"].includes(application.status),
+      applications.filter(
+        (application) =>
+          application.status === "VERIFIED" &&
+          !batchedApplicationIds.has(application.id),
       ),
-    [filteredAdmissionCandidates],
+    [applications, batchedApplicationIds],
   );
 
   const selectedApplications = useMemo(
@@ -1633,6 +1730,92 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                           {formatStatus(selectedApplication.status)}
                         </strong>
                       </div>
+
+                      <div>
+                        <span>Gender</span>
+                        <strong>{selectedApplication.gender || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Age</span>
+                        <strong>{selectedApplication.age ?? "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Marital status</span>
+                        <strong>
+                          {selectedApplication.maritalStatus || "—"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>Learning mode</span>
+                        <strong>
+                          {selectedApplication.learningMode || "—"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>District</span>
+                        <strong>{selectedApplication.district || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Country</span>
+                        <strong>{selectedApplication.country || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Residential address</span>
+                        <strong>
+                          {selectedApplication.residentialAddress || "—"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>Permanent address</span>
+                        <strong>
+                          {selectedApplication.permanentAddress || "—"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>Village</span>
+                        <strong>{selectedApplication.village || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Traditional authority</span>
+                        <strong>
+                          {selectedApplication.traditionalAuthority || "—"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>PICC status</span>
+                        <strong>{selectedApplication.piccStatus || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Service group</span>
+                        <strong>
+                          {selectedApplication.serviceGroup || "—"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>Denomination</span>
+                        <strong>
+                          {selectedApplication.denomination || "—"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>Submitted</span>
+                        <strong>
+                          {formatDate(selectedApplication.submittedAt)}
+                        </strong>
+                      </div>
                     </div>
 
                     {selectedApplication.documents &&
@@ -1928,24 +2111,61 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                   />
                 ) : filteredAdmissionCandidates.length === 0 ? (
                   <EmptyState
-                    title={`No candidates in ${
-                      admissionCategories.find(
-                        (category) => category.key === admissionCategory,
-                      )?.label.toLowerCase() || "this category"
-                    }`}
-                    description="Choose another workflow category to continue."
+                    title={
+                      batchedApplicationIds.size > 0
+                        ? "All verified applicants are in batches"
+                        : "No verified applicants"
+                    }
+                    description={
+                      batchedApplicationIds.size > 0
+                        ? "Every verified applicant has already been included in an active or approved selection batch."
+                        : "Applications must be verified in the Applications workspace before they can be included in a selection batch."
+                    }
                   />
                 ) : (
                   <div className="aw-table-wrap">
                     <table className="aw-table">
                       <thead>
                         <tr>
-                          <th>Select</th>
-                          <th>Candidate / reference</th>
-                          <th>Programme / intake</th>
-                          <th>Approval date</th>
-                          <th>Admission status</th>
-                          <th>Actions</th>
+                          <th>
+                            <label
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.4rem",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={
+                                  verifiedApplications.length > 0 &&
+                                  verifiedApplications.every((application) =>
+                                    selectedApplicationIds.includes(
+                                      application.id,
+                                    ),
+                                  )
+                                }
+                                onChange={(event) => {
+                                  if (event.target.checked) {
+                                    setSelectedApplicationIds(
+                                      verifiedApplications.map(
+                                        (application) => application.id,
+                                      ),
+                                    );
+                                  } else {
+                                    setSelectedApplicationIds([]);
+                                  }
+                                }}
+                                aria-label="Select all verified applicants"
+                              />
+                              <span>Select all</span>
+                            </label>
+                          </th>
+                          <th>Reference</th>
+                          <th>Applicant</th>
+                          <th>Programme</th>
+                          <th>Intake</th>
                         </tr>
                       </thead>
                       <tbody>
