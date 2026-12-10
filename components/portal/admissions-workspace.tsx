@@ -587,14 +587,6 @@ export function AdmissionsWorkspace({ role, section }: Props) {
     [applications],
   );
 
-  const verifiedApplications = useMemo(
-    () =>
-      applications.filter(
-        (application) => application.status === "VERIFIED",
-      ).sort(compareCandidateNames),
-    [applications],
-  );
-
   const admissionCandidates = useMemo(
     () =>
       batches
@@ -672,6 +664,24 @@ export function AdmissionsWorkspace({ role, section }: Props) {
     });
     return counts;
   }, [matchingAdmissionCandidates]);
+
+  const filteredAdmissionCandidates = useMemo(
+    () =>
+      matchingAdmissionCandidates.filter(
+        ({ application }) =>
+          admissionCategory === "ALL" ||
+          getAdmissionCategory(application.status) === admissionCategory,
+      ),
+    [matchingAdmissionCandidates, admissionCategory],
+  );
+
+  const readyAdmissionCandidates = useMemo(
+    () =>
+      matchingAdmissionCandidates.filter(
+        ({ application }) => getAdmissionCategory(application.status) === "READY",
+      ),
+    [matchingAdmissionCandidates],
+  );
 
   const batchedApplicationIds = useMemo(() => {
     const ids = new Set<string>();
