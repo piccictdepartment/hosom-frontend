@@ -75,8 +75,8 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
                     key={item}
                     href={href}
                     onClick={() => setOpen(false)}
-                    className={pathname === href ? 'active' : ''}
-                    aria-current={pathname === href ? 'page' : undefined}
+                    className={pathname === href || pathname.startsWith(`${href}/`) ? 'active' : ''}
+                    aria-current={pathname === href ? 'page' : pathname.startsWith(`${href}/`) ? 'location' : undefined}
                   >
                     <span className="nav-icon" aria-hidden="true">
                       {index === 0 ? '◫' : ['◈', '▤', '◎', '▥', '◇'][index % 5]}

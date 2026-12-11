@@ -1,0 +1,1624 @@
+'use client';
+
+import { useMemo, useState, type ReactNode } from 'react';
+import {
+  LecturerDialog,
+  LecturerHero,
+  LecturerNote,
+  LecturerStats,
+  LecturerTable,
+} from '@/components/lecturer/lecturer-pages';
+import { useConfirm } from '@/components/system-admin/admin-shared';
+import {
+  Banner,
+  EmptyState,
+  LoadingState,
+  StatusPill,
+  useAction,
+  useLoader,
+  useNow,
+} from '@/components/learning/shared';
+import {
+  formatDateTime,
+  fromLocalInput,
+  fullName,
+  listCourseOfferings,
+  toLocalInput,
+} from '@/lib/learning-api';
+import {
+  KIND_LABELS,
+  RELEASE_LABELS,
+  approveAssessment,
+  archiveAssessment,
+  assessmentLabel,
+  assessmentTone,
+  createAssessment,
+  deleteAssessment,
+  duplicateAssessment,
+  extendAssessment,
+  getAssessment,
+  getAssessmentResults,
+  listAssessments,
+  marksLabel,
+  releaseAssessmentResults,
+  requestAssessmentChanges,
+  submitAssessment,
+  updateAnswerKey,
+  updateAssessment,
+  withdrawAssessment,
+  type Assessment,
+  type AssessmentDetail,
+  type AssessmentInput,
+  type AssessmentKind,
+  type ResultsRelease,
+} from '@/lib/assessments-api';
+import './assessments.css';
+
+const LETTERS = 'ABCDEFGH';
+
+// ------------------------------------------------------
+// Shared pieces (lecturer + Head of Programs)
+// ------------------------------------------------------
+
+export function KindBadge({ kind }: { kind: AssessmentKind }) {
+  return <span className={`aq-kind ${kind === 'EXAM' ? 'exam' : 'quiz'}`}>{KIND_LABELS[kind]}</span>;
+}
+
+export function AssessmentPill({ item }: { item: Pick<Assessment, 'status' | 'phase'> }) {
+  return <StatusPill status={assessmentTone(item.status, item.phase)} label={assessmentLabel(item.status, item.phase)} />;
+}
+
+function minutesLabel(value: number | null) {
+  if (!value) return 'No time limit';
+  if (value < 60) return `${value} min`;
+  return `${Math.floor(value / 60)}h${value % 60 ? ` ${value % 60}m` : ''}`;
+}
+
+export function PaperFacts({ item }: { item: Assessment }) {
+  return (
+    <dl className="aq-facts">
+      {[
+        ['Course', `${item.course.code} · ${item.course.title}`],
+        ['Questions', `${item._count.questions} · ${marksLabel(item.totalMarks)}`],
+        ['Time limit', minutesLabel(item.durationMinutes)],
+        ['Window', `${formatDateTime(item.opensAt)} → ${formatDateTime(item.closesAt)}`],
+        ['Attempts', item.maxAttempts === 1 ? 'One sitting' : `Up to ${item.maxAttempts}`],
+        ['Pass mark', item.passMark === null ? '—' : `${item.passMark}%`],
+        ['Marks released', RELEASE_LABELS[item.resultsRelease]],
+        ['Order', [item.shuffleQuestions && 'questions shuffled', item.shuffleChoices && 'choices shuffled'].filter(Boolean).join(', ') || 'As written'],
+        ['Written by', fullName(item.createdBy)],
+      ].map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The paper as written, with the correct answers highlighted (staff only). */
+export function PaperPreview({ paper }: { paper: AssessmentDetail }) {
+  if (!paper.questions.length) return <p className="lp-muted">This paper has no questions yet.</p>;
+  return (
+    <ol className="aq-paper">
+      {paper.questions.map((question) => (
+        <li key={question.id}>
+          <div className="aq-paper-head">
+            <strong>Question {question.order}</strong>
+            <span>{marksLabel(question.marks)}</span>
+          </div>
+          <p className="aq-question-text">{question.text}</p>
+          <ul>
+            {question.choices.map((choice, index) => (
+              <li key={choice.id} className={choice.isCorrect ? 'correct' : ''}>
+                <b>{LETTERS[index]}</b>
+                <span>{choice.text}</span>
+                {choice.isCorrect && <em>Correct answer</em>}
+              </li>
+            ))}
+          </ul>
+          {question.explanation && <p className="aq-explain">💡 {question.explanation}</p>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Meter({ value, tone }: { value: number; tone?: 'good' | 'warn' | 'bad' }) {
+  return (
+    <span className={`aq-meter ${tone ?? ''}`} aria-hidden="true">
+      <i style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+    </span>
+  );
+}
+
+const rateTone = (value: number | null) => (value === null ? undefined : value >= 70 ? 'good' : value >= 40 ? 'warn' : 'bad');
+
+/** Results and item analysis for one paper. */
+export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessmentId: string; onClose: () => void; onRelease?: () => void }) {
+  const results = useLoader(() => getAssessmentResults(assessmentId), [assessmentId]);
+  const action = useAction();
+  const [view, setView] = useState<'students' | 'questions'>('students');
+  const data = results.data;
+  const paper = data?.assessment;
+  const submitted = data?.roster.filter((row) => row.best).length ?? 0;
+  const maxBand = Math.max(1, ...(data?.distribution.map((band) => band.count) ?? [1]));
+
+  return (
+    <LecturerDialog label="Results" onClose={onClose} wide>
+      {!data || !paper ? (
+        results.error ? <Banner error={results.error} /> : <LoadingState label="Marking up the results…" />
+      ) : (
+        <div className="aq-results">
+          <div className="aq-results-head">
+            <div>
+              <KindBadge kind={paper.kind} /> <AssessmentPill item={paper} />
+              <h2>{paper.title}</h2>
+              <p className="lp-muted">
+                {paper.course.code} · {marksLabel(paper.totalMarks)} · {paper.questions.length} questions
+              </p>
+            </div>
+            {onRelease && paper.status === 'APPROVED' && !paper.resultsVisible && (
+              <button
+                className="lp-primary"
+                disabled={action.busy}
+                onClick={async () => {
+                  if (await action.run(() => releaseAssessmentResults(paper.id), 'Marks released. Students can now see their scores.')) {
+                    void results.reload();
+                    onRelease();
+                  }
+                }}
+              >
+                Release marks to students
+              </button>
+            )}
+          </div>
+          <Banner notice={action.notice} error={action.error} />
+          {!paper.resultsVisible && paper.status === 'APPROVED' && (
+            <p className="aq-callout">Students can&apos;t see their marks yet ({RELEASE_LABELS[paper.resultsRelease].toLowerCase()}).</p>
+          )}
+          <div className="aq-kpis">
+            <div>
+              <span>Sat the paper</span>
+              <strong>
+                {submitted}
+                <small> / {data.roster.length}</small>
+              </strong>
+              <Meter value={data.roster.length ? (submitted / data.roster.length) * 100 : 0} />
+            </div>
+            <div>
+              <span>Average</span>
+              <strong>{paper.stats.averagePercent === null ? '—' : `${paper.stats.averagePercent}%`}</strong>
+              <Meter value={paper.stats.averagePercent ?? 0} tone={rateTone(paper.stats.averagePercent)} />
+            </div>
+            <div>
+              <span>Pass rate</span>
+              <strong>{paper.stats.passRate === null ? '—' : `${paper.stats.passRate}%`}</strong>
+              <small>{paper.passMark === null ? 'No pass mark set' : `Pass mark ${paper.passMark}%`}</small>
+            </div>
+            <div>
+              <span>High · median · low</span>
+              <strong className="aq-hml">
+                {[data.summary.highest, data.summary.median, data.summary.lowest].map((value) => (value === null ? '—' : `${value}%`)).join(' · ')}
+              </strong>
+            </div>
+          </div>
+
+          {submitted > 0 && (
+            <div className="aq-distribution" aria-label="Score distribution">
+              {data.distribution.map((band) => (
+                <div key={band.label}>
+                  <span className="aq-bar" style={{ height: `${(band.count / maxBand) * 100}%` }} title={`${band.count} student(s)`}>
+                    {band.count > 0 && <b>{band.count}</b>}
+                  </span>
+                  <small>{band.label}</small>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="ll-tabs" role="tablist">
+            <button className={view === 'students' ? 'active' : ''} onClick={() => setView('students')}>
+              Students
+            </button>
+            <button className={view === 'questions' ? 'active' : ''} onClick={() => setView('questions')}>
+              Question analysis
+            </button>
+          </div>
+
+          {view === 'students' ? (
+            data.roster.length ? (
+              <LecturerTable headings={['Student', 'Attempts', 'Best score', 'Result', 'Submitted', 'Time taken']}>
+                {data.roster.map((row) => (
+                  <tr key={row.student.id}>
+                    <td>
+                      <strong>{fullName(row.student.user)}</strong>
+                      <small>{row.student.studentNumber ?? row.student.user.email}</small>
+                    </td>
+                    <td>
+                      {row.attempts}
+                      {row.inProgress && <small className="aq-live-dot">sitting now</small>}
+                    </td>
+                    <td>
+                      {row.best ? (
+                        <div className="aq-score-cell">
+                          <strong>{row.best.percent}%</strong>
+                          <Meter value={row.best.percent} tone={rateTone(row.best.percent)} />
+                          <small>
+                            {row.best.score} / {row.best.maxScore}
+                          </small>
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>
+                      {row.best?.passed === true ? (
+                        <StatusPill status="APPROVED" label="Passed" />
+                      ) : row.best?.passed === false ? (
+                        <StatusPill status="FAILED" label="Below pass mark" />
+                      ) : row.best ? (
+                        'Marked'
+                      ) : (
+                        <span className="lp-muted">Not sat</span>
+                      )}
+                    </td>
+                    <td>
+                      {row.best?.submittedAt ? formatDateTime(row.best.submittedAt) : '—'}
+                      {row.best?.autoSubmitted && <small>Time ran out</small>}
+                    </td>
+                    <td>{row.best?.durationSeconds ? `${Math.max(1, Math.round(row.best.durationSeconds / 60))} min` : '—'}</td>
+                  </tr>
+                ))}
+              </LecturerTable>
+            ) : (
+              <EmptyState title="No students yet">Students enrolled in {paper.course.code} will appear here.</EmptyState>
+            )
+          ) : (
+            <ol className="aq-analysis">
+              {data.questions.map((question) => {
+                const total = Math.max(1, question.answered + question.skipped);
+                return (
+                  <li key={question.id}>
+                    <div className="aq-paper-head">
+                      <strong>
+                        Q{question.order}. {question.text}
+                      </strong>
+                      <span className={`aq-rate ${rateTone(question.correctRate) ?? ''}`}>
+                        {question.correctRate === null ? 'No answers yet' : `${question.correctRate}% correct`}
+                      </span>
+                    </div>
+                    <ul>
+                      {question.choices.map((choice, index) => (
+                        <li key={choice.id} className={choice.isCorrect ? 'correct' : ''}>
+                          <b>{LETTERS[index]}</b>
+                          <span>{choice.text}</span>
+                          <Meter value={(choice.picked / total) * 100} tone={choice.isCorrect ? 'good' : undefined} />
+                          <small>{choice.picked}</small>
+                        </li>
+                      ))}
+                    </ul>
+                    {question.skipped > 0 && <small className="lp-muted">{question.skipped} left it blank</small>}
+                    {question.correctRate !== null && question.correctRate < 40 && (
+                      <p className="aq-callout warn">Most students got this wrong. Worth revisiting in class, or checking the wording.</p>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      )}
+    </LecturerDialog>
+  );
+}
+
+// ------------------------------------------------------
+// Paper builder
+// ------------------------------------------------------
+
+type ChoiceDraft = { key: string; text: string; isCorrect: boolean };
+type QuestionDraft = { key: string; text: string; marks: string; explanation: string; choices: ChoiceDraft[] };
+type PaperDraft = {
+  id: string | null;
+  courseId: string;
+  kind: AssessmentKind;
+  title: string;
+  instructions: string;
+  opensAt: string;
+  closesAt: string;
+  durationMinutes: string;
+  maxAttempts: string;
+  passMark: string;
+  shuffleQuestions: boolean;
+  shuffleChoices: boolean;
+  resultsRelease: ResultsRelease;
+  showAnswers: boolean;
+  questions: QuestionDraft[];
+  reviewNote: string | null;
+};
+
+const newKey = () => Math.random().toString(36).slice(2, 10);
+const blankChoice = (isCorrect = false): ChoiceDraft => ({ key: newKey(), text: '', isCorrect });
+const blankQuestion = (): QuestionDraft => ({
+  key: newKey(),
+  text: '',
+  marks: '1',
+  explanation: '',
+  choices: [blankChoice(), blankChoice(), blankChoice(), blankChoice()],
+});
+
+function freshDraft(kind: AssessmentKind, courseId: string): PaperDraft {
+  const start = new Date();
+  start.setMinutes(0, 0, 0);
+  start.setHours(start.getHours() + 1);
+  const end = new Date(start.getTime() + (kind === 'EXAM' ? 3 : 7) * 86_400_000);
+  return {
+    id: null,
+    courseId,
+    kind,
+    title: '',
+    instructions:
+      kind === 'EXAM'
+        ? 'Answer all questions. The timer starts when you begin and the paper submits itself when time runs out.'
+        : 'Choose the best answer for each question.',
+    opensAt: toLocalInput(start.toISOString()),
+    closesAt: toLocalInput(end.toISOString()),
+    durationMinutes: kind === 'EXAM' ? '60' : '20',
+    maxAttempts: kind === 'EXAM' ? '1' : '2',
+    passMark: '50',
+    shuffleQuestions: kind === 'EXAM',
+    shuffleChoices: kind === 'EXAM',
+    resultsRelease: kind === 'EXAM' ? 'MANUAL' : 'IMMEDIATE',
+    showAnswers: kind === 'QUIZ',
+    questions: [blankQuestion()],
+    reviewNote: null,
+  };
+}
+
+function draftFrom(paper: AssessmentDetail): PaperDraft {
+  return {
+    id: paper.id,
+    courseId: paper.courseId,
+    kind: paper.kind,
+    title: paper.title,
+    instructions: paper.instructions ?? '',
+    opensAt: toLocalInput(paper.opensAt),
+    closesAt: toLocalInput(paper.closesAt),
+    durationMinutes: paper.durationMinutes ? String(paper.durationMinutes) : '',
+    maxAttempts: String(paper.maxAttempts),
+    passMark: paper.passMark === null ? '' : String(paper.passMark),
+    shuffleQuestions: paper.shuffleQuestions,
+    shuffleChoices: paper.shuffleChoices,
+    resultsRelease: paper.resultsRelease,
+    showAnswers: paper.showAnswers,
+    reviewNote: paper.status === 'CHANGES_REQUESTED' ? paper.reviewNote : null,
+    questions: paper.questions.map((question) => ({
+      key: question.id,
+      text: question.text,
+      marks: String(question.marks),
+      explanation: question.explanation ?? '',
+      choices: question.choices.map((choice) => ({ key: choice.id, text: choice.text, isCorrect: choice.isCorrect })),
+    })),
+  };
+}
+
+function problemsOf(draft: PaperDraft) {
+  const problems: string[] = [];
+  if (draft.title.trim().length < 2) problems.push('Give the paper a title.');
+  if (!draft.courseId) problems.push('Choose a course.');
+  if (!draft.opensAt || !draft.closesAt) problems.push('Set when the paper opens and closes.');
+  else if (new Date(draft.closesAt) <= new Date(draft.opensAt)) problems.push('The closing time must be after the opening time.');
+  if (draft.kind === 'EXAM' && !Number(draft.durationMinutes)) problems.push('Exams need a time limit.');
+  if (!draft.questions.length) problems.push('Add at least one question.');
+  draft.questions.forEach((question, index) => {
+    const n = index + 1;
+    if (!question.text.trim()) problems.push(`Question ${n} has no text.`);
+    if (!(Number(question.marks) >= 0.5)) problems.push(`Question ${n} needs marks (0.5 or more).`);
+    if (question.choices.filter((choice) => choice.text.trim()).length < 2) problems.push(`Question ${n} needs at least two answer choices.`);
+    if (question.choices.some((choice) => !choice.text.trim())) problems.push(`Question ${n} has an empty choice. Fill it in or remove it.`);
+    if (question.choices.filter((choice) => choice.isCorrect).length !== 1) problems.push(`Question ${n}: choose the correct answer.`);
+  });
+  return problems;
+}
+
+function toInput(draft: PaperDraft): AssessmentInput {
+  return {
+    courseId: draft.courseId,
+    kind: draft.kind,
+    title: draft.title.trim(),
+    instructions: draft.instructions.trim() || null,
+    durationMinutes: Number(draft.durationMinutes) || null,
+    opensAt: fromLocalInput(draft.opensAt),
+    closesAt: fromLocalInput(draft.closesAt),
+    maxAttempts: draft.kind === 'EXAM' ? 1 : Math.max(1, Number(draft.maxAttempts) || 1),
+    passMark: draft.passMark === '' ? null : Math.min(100, Math.max(0, Number(draft.passMark))),
+    shuffleQuestions: draft.shuffleQuestions,
+    shuffleChoices: draft.shuffleChoices,
+    resultsRelease: draft.resultsRelease,
+    showAnswers: draft.showAnswers,
+    questions: draft.questions.map((question) => ({
+      text: question.text.trim(),
+      marks: Math.round(Number(question.marks) * 2) / 2,
+      explanation: question.explanation.trim() || null,
+      choices: question.choices.map((choice) => ({ text: choice.text.trim(), isCorrect: choice.isCorrect })),
+    })),
+  };
+}
+
+/**
+ * Turns pasted text into questions. One question per block, separated by a blank line:
+ *   1. What is grace? [2]
+ *   A) Earned favour
+ *   *B) Unearned favour
+ *   Explanation: optional
+ * Mark the correct choice with * (or add a line "Answer: B").
+ */
+export function parseQuestions(text: string) {
+  const questions: QuestionDraft[] = [];
+  const problems: string[] = [];
+  text
+    .replace(/\r/g, '')
+    .split(/\n\s*\n/)
+    .map((block) => block.split('\n').map((line) => line.trim()).filter(Boolean))
+    .filter((lines) => lines.length)
+    .forEach((lines, index) => {
+      let head = lines[0]!;
+      let marks = '1';
+      const marksMatch = head.match(/[[(]\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*[\])]\s*$/i);
+      if (marksMatch) {
+        marks = marksMatch[1]!;
+        head = head.slice(0, marksMatch.index).trim();
+      }
+      head = head.replace(/^(?:q(?:uestion)?\s*)?\d+\s*[.):-]\s*/i, '');
+      let explanation = '';
+      let answerLetter = '';
+      const choices: ChoiceDraft[] = [];
+      for (const line of lines.slice(1)) {
+        const explain = line.match(/^(?:explanation|why|reason)\s*:\s*(.*)$/i);
+        if (explain) {
+          explanation = explain[1]!;
+          continue;
+        }
+        const answer = line.match(/^(?:answer|correct)\s*:\s*([a-h])\b/i);
+        if (answer) {
+          answerLetter = answer[1]!.toUpperCase();
+          continue;
+        }
+        let body = line;
+        let correct = false;
+        if (body.startsWith('*')) {
+          correct = true;
+          body = body.slice(1).trim();
+        }
+        if (/\s\*$|\(correct\)$/i.test(body)) {
+          correct = true;
+          body = body.replace(/\s*(\*|\(correct\))$/i, '');
+        }
+        body = body.replace(/^[a-h]\s*[.)]\s*/i, '').replace(/^[-•]\s*/, '');
+        choices.push({ key: newKey(), text: body, isCorrect: correct });
+      }
+      if (answerLetter) choices.forEach((choice, i) => (choice.isCorrect = LETTERS[i] === answerLetter));
+      if (choices.length < 2) {
+        problems.push(`Block ${index + 1} ("${head.slice(0, 40)}") needs at least two choices.`);
+        return;
+      }
+      if (choices.filter((choice) => choice.isCorrect).length !== 1) {
+        problems.push(`Question "${head.slice(0, 40)}" needs exactly one correct answer. Pick it after importing.`);
+      }
+      questions.push({ key: newKey(), text: head, marks, explanation, choices: choices.slice(0, 8) });
+    });
+  return { questions, problems };
+}
+
+const SAMPLE = `1. Which book opens the New Testament? [1]
+A) Acts
+*B) Matthew
+C) Romans
+D) Revelation
+
+2. "Grace" is best described as… [2]
+A) Favour that is earned
+B) A reward for good works
+C) Unearned favour from God
+Answer: C
+Explanation: Ephesians 2:8–9.`;
+
+function PaperBuilder({
+  initial,
+  courses,
+  lockedCourse,
+  onClose,
+  onSaved,
+}: {
+  initial: PaperDraft;
+  courses: { id: string; code: string; title: string }[];
+  lockedCourse?: string;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [showErrors, setShowErrors] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [pasted, setPasted] = useState('');
+  const [importNote, setImportNote] = useState<string[]>([]);
+  const action = useAction();
+  const problems = problemsOf(draft);
+  const total = draft.questions.reduce((sum, question) => sum + (Number(question.marks) || 0), 0);
+  const exam = draft.kind === 'EXAM';
+
+  const set = <K extends keyof PaperDraft>(key: K, value: PaperDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
+  const setQuestion = (key: string, change: (question: QuestionDraft) => QuestionDraft) =>
+    setDraft((current) => ({ ...current, questions: current.questions.map((question) => (question.key === key ? change(question) : question)) }));
+  const moveQuestion = (index: number, by: number) =>
+    setDraft((current) => {
+      const list = [...current.questions];
+      const [item] = list.splice(index, 1);
+      list.splice(Math.max(0, Math.min(list.length, index + by)), 0, item!);
+      return { ...current, questions: list };
+    });
+
+  function switchKind(kind: AssessmentKind) {
+    setDraft((current) => ({
+      ...current,
+      kind,
+      maxAttempts: kind === 'EXAM' ? '1' : current.maxAttempts,
+      durationMinutes: kind === 'EXAM' && !current.durationMinutes ? '60' : current.durationMinutes,
+      resultsRelease: kind === 'EXAM' ? 'MANUAL' : 'IMMEDIATE',
+      shuffleQuestions: kind === 'EXAM' ? true : current.shuffleQuestions,
+      shuffleChoices: kind === 'EXAM' ? true : current.shuffleChoices,
+      showAnswers: kind === 'QUIZ',
+    }));
+  }
+
+  async function save(submit: boolean) {
+    if (problems.length) {
+      setShowErrors(true);
+      return;
+    }
+    let message = '';
+    const ok = await action.run(async () => {
+      const input = toInput(draft);
+      const saved = draft.id ? await updateAssessment(draft.id, input) : await createAssessment(input);
+      if (submit) {
+        await submitAssessment(saved.id);
+        message = `"${saved.title}" was sent to the Head of Programs for approval.`;
+      } else {
+        message = `"${saved.title}" saved as a draft.`;
+      }
+    });
+    if (ok) onSaved(message);
+  }
+
+  return (
+    <LecturerDialog label={draft.id ? `Edit ${KIND_LABELS[draft.kind].toLowerCase()}` : `New ${KIND_LABELS[draft.kind].toLowerCase()}`} onClose={onClose} wide>
+      <div className="aq-builder">
+        {draft.reviewNote && (
+          <div className="aq-callout warn">
+            <strong>Changes requested by the Head of Programs</strong>
+            <p>{draft.reviewNote}</p>
+          </div>
+        )}
+
+        <section className="aq-step">
+          <header>
+            <span>1</span>
+            <h3>What are you setting?</h3>
+          </header>
+          <div className="aq-kind-toggle" role="radiogroup" aria-label="Paper type">
+            {(['QUIZ', 'EXAM'] as const).map((kind) => (
+              <button key={kind} type="button" role="radio" aria-checked={draft.kind === kind} className={draft.kind === kind ? 'active' : ''} onClick={() => switchKind(kind)}>
+                <strong>{kind === 'QUIZ' ? '✎ Quiz' : '⏱ Exam'}</strong>
+                <small>
+                  {kind === 'QUIZ'
+                    ? 'Practice and checks. Several attempts, instant feedback.'
+                    : 'Formal and timed. One sitting, marks released by you.'}
+                </small>
+              </button>
+            ))}
+          </div>
+          <div className="lp-form-grid">
+            <label>
+              Course
+              <select value={draft.courseId} disabled={Boolean(lockedCourse)} onChange={(event) => set('courseId', event.target.value)}>
+                <option value="">Choose a course</option>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.code} · {course.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Title
+              <input value={draft.title} maxLength={200} placeholder={exam ? 'e.g. End of semester examination' : 'e.g. Unit 2 check-in'} onChange={(event) => set('title', event.target.value)} />
+            </label>
+          </div>
+          <label className="aq-wide">
+            Instructions for students
+            <textarea rows={2} value={draft.instructions} maxLength={10000} onChange={(event) => set('instructions', event.target.value)} />
+          </label>
+        </section>
+
+        <section className="aq-step">
+          <header>
+            <span>2</span>
+            <h3>When and how</h3>
+          </header>
+          <div className="lp-form-grid aq-grid-3">
+            <label>
+              Opens
+              <input type="datetime-local" value={draft.opensAt} onChange={(event) => set('opensAt', event.target.value)} />
+            </label>
+            <label>
+              Closes
+              <input type="datetime-local" value={draft.closesAt} onChange={(event) => set('closesAt', event.target.value)} />
+            </label>
+            <label>
+              Time limit (minutes)
+              <input type="number" min={1} max={600} placeholder="No limit" value={draft.durationMinutes} onChange={(event) => set('durationMinutes', event.target.value)} />
+            </label>
+            <label>
+              Attempts allowed
+              <input type="number" min={1} max={10} disabled={exam} value={exam ? '1' : draft.maxAttempts} onChange={(event) => set('maxAttempts', event.target.value)} />
+              {exam && <small>Exams are one sitting.</small>}
+            </label>
+            <label>
+              Pass mark (%)
+              <input type="number" min={0} max={100} placeholder="None" value={draft.passMark} onChange={(event) => set('passMark', event.target.value)} />
+            </label>
+            <label>
+              Students see their marks
+              <select value={draft.resultsRelease} onChange={(event) => set('resultsRelease', event.target.value as ResultsRelease)}>
+                {Object.entries(RELEASE_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="aq-switches">
+            <label>
+              <input type="checkbox" checked={draft.shuffleQuestions} onChange={(event) => set('shuffleQuestions', event.target.checked)} /> Shuffle question order for each student
+            </label>
+            <label>
+              <input type="checkbox" checked={draft.shuffleChoices} onChange={(event) => set('shuffleChoices', event.target.checked)} /> Shuffle answer choices
+            </label>
+            <label>
+              <input type="checkbox" checked={draft.showAnswers} onChange={(event) => set('showAnswers', event.target.checked)} /> Show correct answers and explanations with the marks
+            </label>
+          </div>
+        </section>
+
+        <section className="aq-step">
+          <header>
+            <span>3</span>
+            <h3>Questions</h3>
+            <button type="button" className="lp-outline aq-import-btn" onClick={() => setImporting((value) => !value)}>
+              {importing ? 'Close import' : '⇪ Paste questions'}
+            </button>
+          </header>
+
+          {importing && (
+            <div className="aq-import">
+              <p>
+                Paste questions from a document. Leave a blank line between questions, put marks in brackets, and mark the right answer with{' '}
+                <code>*</code> or an <code>Answer: B</code> line.
+              </p>
+              <textarea rows={8} value={pasted} placeholder={SAMPLE} onChange={(event) => setPasted(event.target.value)} />
+              <div className="lp-actions">
+                <button
+                  type="button"
+                  className="lp-primary"
+                  disabled={!pasted.trim()}
+                  onClick={() => {
+                    const result = parseQuestions(pasted);
+                    setDraft((current) => ({
+                      ...current,
+                      questions: [...current.questions.filter((question) => question.text.trim() || question.choices.some((choice) => choice.text.trim())), ...result.questions],
+                    }));
+                    setImportNote([`Added ${result.questions.length} question${result.questions.length === 1 ? '' : 's'}.`, ...result.problems]);
+                    if (result.questions.length) setPasted('');
+                  }}
+                >
+                  Add these questions
+                </button>
+                <button type="button" className="lp-outline" onClick={() => setPasted(SAMPLE)}>
+                  Show an example
+                </button>
+              </div>
+              {importNote.length > 0 && (
+                <ul className="aq-import-note">
+                  {importNote.map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <ol className="aq-question-list">
+            {draft.questions.map((question, index) => {
+              const missingAnswer = question.choices.filter((choice) => choice.isCorrect).length !== 1;
+              return (
+                <li key={question.key} className={`aq-q-editor${showErrors && (missingAnswer || !question.text.trim()) ? ' invalid' : ''}`}>
+                  <div className="aq-q-top">
+                    <strong>Question {index + 1}</strong>
+                    <label className="aq-marks">
+                      <input
+                        type="number"
+                        min={0.5}
+                        step={0.5}
+                        value={question.marks}
+                        aria-label={`Marks for question ${index + 1}`}
+                        onChange={(event) => setQuestion(question.key, (q) => ({ ...q, marks: event.target.value }))}
+                      />
+                      marks
+                    </label>
+                    <div className="aq-q-tools">
+                      <button type="button" title="Move up" aria-label="Move question up" disabled={index === 0} onClick={() => moveQuestion(index, -1)}>
+                        ↑
+                      </button>
+                      <button type="button" title="Move down" aria-label="Move question down" disabled={index === draft.questions.length - 1} onClick={() => moveQuestion(index, 1)}>
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        title="Duplicate"
+                        aria-label="Duplicate question"
+                        onClick={() =>
+                          setDraft((current) => {
+                            const list = [...current.questions];
+                            list.splice(index + 1, 0, { ...question, key: newKey(), choices: question.choices.map((choice) => ({ ...choice, key: newKey() })) });
+                            return { ...current, questions: list };
+                          })
+                        }
+                      >
+                        ⧉
+                      </button>
+                      <button
+                        type="button"
+                        title="Remove"
+                        aria-label="Remove question"
+                        className="danger"
+                        onClick={() => setDraft((current) => ({ ...current, questions: current.questions.filter((q) => q.key !== question.key) }))}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    placeholder="Type the question"
+                    aria-label={`Question ${index + 1} text`}
+                    value={question.text}
+                    onChange={(event) => setQuestion(question.key, (q) => ({ ...q, text: event.target.value }))}
+                  />
+                  {missingAnswer ? (
+                    <p className="aq-hint aq-hint-warn">Click the circle next to the correct answer. Students are marked against the one you tick.</p>
+                  ) : (
+                    <p className="aq-hint">Students are marked against the ticked answer. Click another circle to change it.</p>
+                  )}
+                  <ul className="aq-choice-editor">
+                    {question.choices.map((choice, choiceIndex) => (
+                      <li key={choice.key} className={choice.isCorrect ? 'correct' : ''}>
+                        <label className="aq-correct" title="Correct answer">
+                          <input
+                            type="radio"
+                            name={`correct-${question.key}`}
+                            checked={choice.isCorrect}
+                            aria-label={`Choice ${LETTERS[choiceIndex]} is correct`}
+                            onChange={() =>
+                              setQuestion(question.key, (q) => ({ ...q, choices: q.choices.map((c) => ({ ...c, isCorrect: c.key === choice.key })) }))
+                            }
+                          />
+                          <b>{LETTERS[choiceIndex]}</b>
+                        </label>
+                        <input
+                          value={choice.text}
+                          maxLength={1000}
+                          placeholder={`Choice ${LETTERS[choiceIndex]}`}
+                          aria-label={`Choice ${LETTERS[choiceIndex]} text`}
+                          onChange={(event) =>
+                            setQuestion(question.key, (q) => ({ ...q, choices: q.choices.map((c) => (c.key === choice.key ? { ...c, text: event.target.value } : c)) }))
+                          }
+                        />
+                        {choice.isCorrect && <em>Correct</em>}
+                        <button
+                          type="button"
+                          aria-label={`Remove choice ${LETTERS[choiceIndex]}`}
+                          disabled={question.choices.length <= 2}
+                          onClick={() => setQuestion(question.key, (q) => ({ ...q, choices: q.choices.filter((c) => c.key !== choice.key) }))}
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="aq-q-foot">
+                    {question.choices.length < 8 && (
+                      <button type="button" className="lp-link" onClick={() => setQuestion(question.key, (q) => ({ ...q, choices: [...q.choices, blankChoice()] }))}>
+                        + Add choice
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="lp-link"
+                      onClick={() => setQuestion(question.key, (q) => ({ ...q, choices: [{ ...blankChoice(), text: 'True' }, { ...blankChoice(), text: 'False' }] }))}
+                    >
+                      Make it True / False
+                    </button>
+                  </div>
+                  <label className="aq-explain-field">
+                    Explanation shown after marking (optional)
+                    <input
+                      value={question.explanation}
+                      maxLength={3000}
+                      placeholder="Why the answer is right, or where to read more"
+                      onChange={(event) => setQuestion(question.key, (q) => ({ ...q, explanation: event.target.value }))}
+                    />
+                  </label>
+                </li>
+              );
+            })}
+          </ol>
+          <button type="button" className="aq-add-question" onClick={() => set('questions', [...draft.questions, blankQuestion()])}>
+            + Add question
+          </button>
+        </section>
+
+        <footer className="aq-builder-foot">
+          <div className="aq-tally">
+            <strong>{draft.questions.length}</strong> question{draft.questions.length === 1 ? '' : 's'} · <strong>{marksLabel(Math.round(total * 2) / 2)}</strong>
+            {Number(draft.durationMinutes) > 0 && draft.questions.length > 0 && (
+              <small> · about {Math.round((Number(draft.durationMinutes) * 60) / draft.questions.length)}s per question</small>
+            )}
+          </div>
+          {showErrors && problems.length > 0 && (
+            <ul className="aq-problems">
+              {problems.slice(0, 6).map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+              {problems.length > 6 && <li>…and {problems.length - 6} more.</li>}
+            </ul>
+          )}
+          <Banner error={action.error} />
+          <div className="lp-actions">
+            <button type="button" className="lp-primary" disabled={action.busy} onClick={() => save(true)}>
+              {action.busy ? 'Saving…' : 'Save and send for approval'}
+            </button>
+            <button type="button" className="lp-outline" disabled={action.busy} onClick={() => save(false)}>
+              Save draft
+            </button>
+            <button type="button" className="lp-outline" disabled={action.busy} onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <small className="lp-muted">Students only see the paper after the Head of Programs approves it, and only between the opening and closing times.</small>
+        </footer>
+      </div>
+    </LecturerDialog>
+  );
+}
+
+// ------------------------------------------------------
+// Lecturer page
+// ------------------------------------------------------
+
+type Tab = 'ALL' | 'DRAFTS' | 'PENDING_APPROVAL' | 'OPEN' | 'UPCOMING' | 'CLOSED' | 'ARCHIVED';
+
+const TABS: { value: Tab; label: string; match: (row: Assessment) => boolean }[] = [
+  { value: 'ALL', label: 'All', match: (row) => row.status !== 'ARCHIVED' },
+  { value: 'DRAFTS', label: 'Drafts', match: (row) => row.status === 'DRAFT' || row.status === 'CHANGES_REQUESTED' },
+  { value: 'PENDING_APPROVAL', label: 'Awaiting approval', match: (row) => row.status === 'PENDING_APPROVAL' },
+  { value: 'OPEN', label: 'Open now', match: (row) => row.status === 'APPROVED' && row.phase === 'OPEN' },
+  { value: 'UPCOMING', label: 'Scheduled', match: (row) => row.status === 'APPROVED' && row.phase === 'UPCOMING' },
+  { value: 'CLOSED', label: 'Closed', match: (row) => row.status === 'APPROVED' && row.phase === 'CLOSED' },
+  { value: 'ARCHIVED', label: 'Archived', match: (row) => row.status === 'ARCHIVED' },
+];
+
+function windowText(row: Assessment, now: number) {
+  if (!now) return '';
+  const opens = new Date(row.opensAt).getTime();
+  const closes = new Date(row.closesAt).getTime();
+  const span = (ms: number) => {
+    const minutes = Math.round(ms / 60_000);
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.round(minutes / 60);
+    return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} days`;
+  };
+  if (now < opens) return `Opens in ${span(opens - now)}`;
+  if (now < closes) return `Closes in ${span(closes - now)}`;
+  return `Closed ${formatDateTime(row.closesAt)}`;
+}
+
+export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
+  const courses = useLoader(() => listCourseOfferings({ mine: true }));
+  const papers = useLoader(() => listAssessments({ courseId: scope }), [scope]);
+  const action = useAction();
+  const { confirm, dialog } = useConfirm();
+  const now = useNow(30_000);
+  const [tab, setTab] = useState<Tab>('ALL');
+  const [kind, setKind] = useState<AssessmentKind | ''>('');
+  const [course, setCourse] = useState('');
+  const [query, setQuery] = useState('');
+  const [builder, setBuilder] = useState<PaperDraft | null>(null);
+  const [preview, setPreview] = useState<AssessmentDetail | null>(null);
+  const [resultsFor, setResultsFor] = useState<string | null>(null);
+  const [extending, setExtending] = useState<Assessment | null>(null);
+  const [fixingKey, setFixingKey] = useState<AssessmentDetail | null>(null);
+
+  const myCourses = useMemo(() => courses.data ?? [], [courses.data]);
+  const rows = papers.data ?? [];
+  const filtered = rows.filter(
+    (row) =>
+      (!kind || row.kind === kind) &&
+      (!course || row.courseId === course) &&
+      `${row.title} ${row.course.code} ${row.course.title}`.toLowerCase().includes(query.toLowerCase()),
+  );
+  const visible = filtered.filter(TABS.find((item) => item.value === tab)!.match);
+
+  const reload = () => void papers.reload();
+  const run = async (work: () => Promise<unknown>, message: string) => {
+    if (await action.run(work, message)) reload();
+  };
+
+  async function openEditor(row: Assessment) {
+    await action.run(async () => setBuilder(draftFrom(await getAssessment(row.id))));
+  }
+
+  async function openPreview(row: Assessment) {
+    await action.run(async () => setPreview(await getAssessment(row.id)));
+  }
+
+  async function openAnswerKey(row: Assessment) {
+    await action.run(async () => setFixingKey(await getAssessment(row.id)));
+  }
+
+  function startNew(paperKind: AssessmentKind) {
+    setBuilder(freshDraft(paperKind, scope ?? (course || myCourses[0]?.id || '')));
+  }
+
+  const counts = {
+    quizzes: rows.filter((row) => row.kind === 'QUIZ' && row.status !== 'ARCHIVED').length,
+    exams: rows.filter((row) => row.kind === 'EXAM' && row.status !== 'ARCHIVED').length,
+    pending: rows.filter((row) => row.status === 'PENDING_APPROVAL').length,
+    open: rows.filter((row) => row.status === 'APPROVED' && row.phase === 'OPEN').length,
+  };
+
+  const newButtons = (
+    <div className="aq-new-buttons">
+      <button className="lp-primary" onClick={() => startNew('QUIZ')} disabled={!myCourses.length}>
+        + New quiz
+      </button>
+      <button className="lp-outline" onClick={() => startNew('EXAM')} disabled={!myCourses.length}>
+        + New exam
+      </button>
+    </div>
+  );
+
+  return (
+    <div className={scope ? 'll-tab-body' : 'lp-page'}>
+      {scope ? (
+        <div className="ll-tab-intro">
+          <div>
+            <h2>Quizzes &amp; exams</h2>
+            <p>Multiple-choice papers for this course. Students see them once they are approved.</p>
+          </div>
+          <div className="ll-tab-intro-actions">{newButtons}</div>
+        </div>
+      ) : (
+        <>
+          <h1>Quizzes &amp; Exams</h1>
+          <LecturerHero
+            eyebrow="ONLINE ASSESSMENT"
+            title="Papers that mark themselves."
+            copy="Write multiple-choice quizzes and exams, set the marks and the right answer for every question, and send them for approval. Students' scripts are marked the moment they submit."
+            action={newButtons}
+          />
+        </>
+      )}
+      <LecturerStats
+        items={[
+          ['Quizzes', counts.quizzes],
+          ['Exams', counts.exams],
+          ['Awaiting approval', counts.pending],
+          ['Open now', counts.open],
+        ]}
+      />
+      <Banner
+        notice={action.notice}
+        error={action.error || papers.error || courses.error}
+        onClear={() => {
+          action.setNotice('');
+          action.setError('');
+        }}
+      />
+      <div className="lp-list-toolbar aq-toolbar">
+        <div className="lp-tabs">
+          {TABS.map((item) => {
+            const count = filtered.filter(item.match).length;
+            return (
+              <button key={item.value} className={tab === item.value ? 'active' : ''} onClick={() => setTab(item.value)}>
+                {item.label}
+                {item.value !== 'ALL' && count > 0 && <em className="aq-tab-count">{count}</em>}
+              </button>
+            );
+          })}
+        </div>
+        <div className="lp-filters">
+          <select aria-label="Type" value={kind} onChange={(event) => setKind(event.target.value as AssessmentKind | '')}>
+            <option value="">Quizzes and exams</option>
+            <option value="QUIZ">Quizzes</option>
+            <option value="EXAM">Exams</option>
+          </select>
+          {!scope && (
+            <select aria-label="Course" value={course} onChange={(event) => setCourse(event.target.value)}>
+              <option value="">All my courses</option>
+              {myCourses.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.code}
+                </option>
+              ))}
+            </select>
+          )}
+          <input type="search" aria-label="Search papers" placeholder="Search papers" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+      </div>
+
+      {papers.loading && !papers.data ? (
+        <LoadingState label="Loading your papers…" />
+      ) : !courses.loading && !myCourses.length ? (
+        <EmptyState title="No courses assigned yet">Once the Head of Programs assigns you a course you can set quizzes and exams for it.</EmptyState>
+      ) : visible.length ? (
+        <div className="aq-grid">
+          {visible.map((row) => (
+            <PaperCard
+              key={row.id}
+              row={row}
+              now={now}
+              onEdit={() => openEditor(row)}
+              onPreview={() => openPreview(row)}
+              onResults={() => setResultsFor(row.id)}
+              onExtend={() => setExtending(row)}
+              onFixKey={() => openAnswerKey(row)}
+              onSubmit={() => run(() => submitAssessment(row.id), `"${row.title}" was sent for approval.`)}
+              onWithdraw={() => run(() => withdrawAssessment(row.id), `"${row.title}" is back in your drafts.`)}
+              onDuplicate={() => run(() => duplicateAssessment(row.id), `A copy of "${row.title}" was added to your drafts.`)}
+              onArchive={(archived) => run(() => archiveAssessment(row.id, archived), archived ? `"${row.title}" archived.` : `"${row.title}" restored.`)}
+              onRelease={() =>
+                confirm({
+                  title: 'Release marks?',
+                  body: <p>Every student who sat “{row.title}” will see their score{row.showAnswers ? ', the correct answers and your explanations' : ''}.</p>,
+                  confirmLabel: 'Release marks',
+                  onConfirm: () => run(() => releaseAssessmentResults(row.id), 'Marks released to students.'),
+                })
+              }
+              onDelete={() =>
+                confirm({
+                  title: 'Delete this paper?',
+                  body: <p>“{row.title}” and its {row._count.questions} questions will be removed. This can&apos;t be undone.</p>,
+                  confirmLabel: 'Delete',
+                  danger: true,
+                  onConfirm: () => run(() => deleteAssessment(row.id), 'Paper deleted.'),
+                })
+              }
+            />
+          ))}
+        </div>
+      ) : (
+        <EmptyState title={rows.length ? 'Nothing here' : 'No quizzes or exams yet'} action={!rows.length ? newButtons : undefined}>
+          {rows.length ? 'Try another tab or filter.' : 'Create your first multiple-choice quiz or exam. You choose the right answer and the marks for each question.'}
+        </EmptyState>
+      )}
+
+      {!scope && (
+        <LecturerNote title="How approval works">
+          Send a paper for approval when it&apos;s ready. The Head of Programs checks it and either approves it or returns it with comments. Approved papers appear to
+          enrolled students between the opening and closing times you set.
+        </LecturerNote>
+      )}
+
+      {builder && (
+        <PaperBuilder
+          initial={builder}
+          courses={myCourses}
+          lockedCourse={scope}
+          onClose={() => setBuilder(null)}
+          onSaved={(message) => {
+            setBuilder(null);
+            action.setNotice(message);
+            setTab(message.includes('approval') ? 'PENDING_APPROVAL' : 'DRAFTS');
+            reload();
+          }}
+        />
+      )}
+      {preview && (
+        <LecturerDialog label="Paper preview" onClose={() => setPreview(null)} wide>
+          <div className="aq-preview-head">
+            <KindBadge kind={preview.kind} /> <AssessmentPill item={preview} />
+            <h2>{preview.title}</h2>
+            {preview.instructions && <p className="lp-muted">{preview.instructions}</p>}
+          </div>
+          {preview.reviewNote && (
+            <p className={`aq-callout${preview.status === 'CHANGES_REQUESTED' ? ' warn' : ''}`}>
+              <strong>Head of Programs:</strong> {preview.reviewNote}
+            </p>
+          )}
+          <PaperFacts item={preview} />
+          <PaperPreview paper={preview} />
+        </LecturerDialog>
+      )}
+      {resultsFor && <ResultsDialog assessmentId={resultsFor} onClose={() => setResultsFor(null)} onRelease={reload} />}
+      {extending && (
+        <ExtendDialog
+          row={extending}
+          onClose={() => setExtending(null)}
+          onSave={async (closesAt) => {
+            if (await action.run(() => extendAssessment(extending.id, closesAt), 'Closing time updated.')) {
+              setExtending(null);
+              reload();
+            }
+          }}
+        />
+      )}
+      {fixingKey && (
+        <AnswerKeyDialog
+          paper={fixingKey}
+          onClose={() => setFixingKey(null)}
+          onSaved={(message) => {
+            setFixingKey(null);
+            action.setNotice(message);
+            reload();
+          }}
+        />
+      )}
+      {dialog}
+    </div>
+  );
+}
+
+/** Lets the author correct the right answers of a paper that can no longer be edited; every handed-in attempt is re-marked. */
+function AnswerKeyDialog({ paper, onClose, onSaved }: { paper: AssessmentDetail; onClose: () => void; onSaved: (message: string) => void }) {
+  const original = useMemo(
+    () => Object.fromEntries(paper.questions.map((question) => [question.id, question.choices.find((choice) => choice.isCorrect)?.id ?? ''])),
+    [paper],
+  );
+  const [key, setKey] = useState<Record<string, string>>(original);
+  const action = useAction();
+  const changed = paper.questions.filter((question) => key[question.id] !== original[question.id]);
+  const attempts = paper._count.attempts;
+
+  async function save() {
+    let message = '';
+    const ok = await action.run(async () => {
+      const result = await updateAnswerKey(
+        paper.id,
+        changed.map((question) => ({ questionId: question.id, choiceId: key[question.id]! })),
+      );
+      message =
+        `Answer key updated: ${result.changedQuestions} question${result.changedQuestions === 1 ? '' : 's'} changed` +
+        (result.remarkedAttempts ? `, ${result.remarkedAttempts} attempt${result.remarkedAttempts === 1 ? '' : 's'} re-marked.` : '.');
+    });
+    if (ok) onSaved(message);
+  }
+
+  return (
+    <LecturerDialog label="Check the answer key" onClose={onClose} wide>
+      <div className="aq-preview-head">
+        <KindBadge kind={paper.kind} />
+        <h2>Check the answer key</h2>
+        <p className="lp-muted">
+          “{paper.title}” is marked against the answers ticked below. If one is wrong, tick the right one and save
+          {attempts ? `. The ${attempts} attempt${attempts === 1 ? '' : 's'} already handed in will be re-marked straight away.` : '.'}
+        </p>
+      </div>
+      <Banner error={action.error} />
+      <ol className="aq-key-list">
+        {paper.questions.map((question, index) => (
+          <li key={question.id} className={key[question.id] !== original[question.id] ? 'changed' : ''}>
+            <div className="aq-q-label">
+              <span>Question {index + 1}</span>
+              <span>{marksLabel(question.marks)}</span>
+            </div>
+            <p>{question.text}</p>
+            <ul className="aq-choice-editor">
+              {question.choices.map((choice, choiceIndex) => {
+                const ticked = key[question.id] === choice.id;
+                return (
+                  <li key={choice.id} className={ticked ? 'correct' : ''}>
+                    <label className="aq-correct aq-key-choice">
+                      <input
+                        type="radio"
+                        name={`key-${question.id}`}
+                        checked={ticked}
+                        onChange={() => setKey((current) => ({ ...current, [question.id]: choice.id }))}
+                      />
+                      <b>{LETTERS[choiceIndex]}</b>
+                      <span>{choice.text}</span>
+                    </label>
+                    {ticked && <em>{original[question.id] === choice.id ? 'Correct' : 'New answer'}</em>}
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        ))}
+      </ol>
+      <div className="lp-actions aq-key-footer">
+        <span className="lp-muted">
+          {changed.length ? `${changed.length} answer${changed.length === 1 ? '' : 's'} changed` : 'No changes yet'}
+        </span>
+        <button className="lp-primary" disabled={!changed.length || action.busy} onClick={save}>
+          {action.busy ? 'Saving…' : attempts ? 'Save and re-mark' : 'Save answer key'}
+        </button>
+        <button type="button" className="lp-outline" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </LecturerDialog>
+  );
+}
+
+function ExtendDialog({ row, onClose, onSave }: { row: Assessment; onClose: () => void; onSave: (closesAt: string) => void }) {
+  const [value, setValue] = useState(toLocalInput(row.closesAt));
+  return (
+    <LecturerDialog label="Change closing time" onClose={onClose}>
+      <h2>Change the closing time</h2>
+      <p className="lp-muted">
+        “{row.title}” currently closes {formatDateTime(row.closesAt)}. Students already sitting keep their own timer.
+      </p>
+      <form
+        className="lp-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave(fromLocalInput(value));
+        }}
+      >
+        <label>
+          New closing time
+          <input type="datetime-local" required value={value} onChange={(event) => setValue(event.target.value)} />
+        </label>
+        <div className="lp-actions">
+          <button className="lp-primary">Save</button>
+          <button type="button" className="lp-outline" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </LecturerDialog>
+  );
+}
+
+function PaperCard({
+  row,
+  now,
+  onEdit,
+  onPreview,
+  onResults,
+  onExtend,
+  onFixKey,
+  onSubmit,
+  onWithdraw,
+  onDuplicate,
+  onArchive,
+  onRelease,
+  onDelete,
+}: {
+  row: Assessment;
+  now: number;
+  onEdit: () => void;
+  onPreview: () => void;
+  onResults: () => void;
+  onExtend: () => void;
+  onFixKey: () => void;
+  onSubmit: () => void;
+  onWithdraw: () => void;
+  onDuplicate: () => void;
+  onArchive: (archived: boolean) => void;
+  onRelease: () => void;
+  onDelete: () => void;
+}) {
+  const editable = row.status === 'DRAFT' || row.status === 'CHANGES_REQUESTED';
+  const approved = row.status === 'APPROVED';
+  const sat = row.stats.studentsSubmitted;
+  const eligible = row.stats.eligibleStudents;
+  const actions: ReactNode[] = [];
+  if (editable) {
+    actions.push(
+      <button key="edit" className="lp-primary" onClick={onEdit}>
+        Edit
+      </button>,
+      <button key="submit" className="lp-outline" onClick={onSubmit} disabled={!row._count.questions}>
+        Send for approval
+      </button>,
+    );
+  }
+  if (row.status === 'PENDING_APPROVAL') actions.push(<button key="withdraw" className="lp-outline" onClick={onWithdraw}>Withdraw</button>);
+  if (approved || row.status === 'ARCHIVED') actions.push(<button key="results" className="lp-primary" onClick={onResults}>Results</button>);
+  if (approved && row.phase !== 'CLOSED') actions.push(<button key="extend" className="lp-outline" onClick={onExtend}>Change closing time</button>);
+  if (approved && row.phase === 'CLOSED') actions.push(<button key="extend" className="lp-outline" onClick={onExtend}>Reopen</button>);
+  if (approved && !row.resultsVisible && row._count.attempts > 0) actions.push(<button key="release" className="lp-outline" onClick={onRelease}>Release marks</button>);
+
+  return (
+    <article className={`aq-card ${row.kind === 'EXAM' ? 'exam' : 'quiz'}`}>
+      <div className="aq-card-top">
+        <KindBadge kind={row.kind} />
+        <AssessmentPill item={row} />
+      </div>
+      <h3>{row.title}</h3>
+      <p className="aq-card-course">
+        {row.course.code} · {row.course.title}
+      </p>
+      <ul className="aq-card-meta">
+        <li>
+          <strong>{row._count.questions}</strong> questions
+        </li>
+        <li>
+          <strong>{row.totalMarks}</strong> marks
+        </li>
+        <li>{minutesLabel(row.durationMinutes)}</li>
+        <li>{row.maxAttempts === 1 ? '1 attempt' : `${row.maxAttempts} attempts`}</li>
+      </ul>
+      <p className="aq-window">
+        <span aria-hidden="true">🗓</span> {approved ? windowText(row, now) || formatDateTime(row.opensAt) : `${formatDateTime(row.opensAt)} → ${formatDateTime(row.closesAt)}`}
+      </p>
+      {row.status === 'CHANGES_REQUESTED' && row.reviewNote && (
+        <p className="aq-callout warn">
+          <strong>Changes requested:</strong> {row.reviewNote}
+        </p>
+      )}
+      {row.status === 'PENDING_APPROVAL' && <p className="aq-callout">Waiting for the Head of Programs. Sent {formatDateTime(row.submittedAt)}.</p>}
+      {(approved || row.status === 'ARCHIVED') && (
+        <div className="aq-progress">
+          <div>
+            <span>
+              {sat} of {eligible} sat it
+            </span>
+            <span>{row.stats.averagePercent === null ? 'No scores yet' : `Average ${row.stats.averagePercent}%`}</span>
+          </div>
+          <Meter value={eligible ? (sat / eligible) * 100 : 0} />
+          {!row.resultsVisible && row._count.attempts > 0 && <small>Marks not yet released to students</small>}
+        </div>
+      )}
+      <div className="aq-card-actions">
+        {actions}
+        <details className="aq-more">
+          <summary aria-label="More actions">⋯</summary>
+          <div>
+            <button onClick={onPreview}>Preview paper</button>
+            {!editable && <button onClick={onFixKey}>Check / fix answer key</button>}
+            <button onClick={onDuplicate}>Duplicate</button>
+            {row.status !== 'ARCHIVED' && row.status !== 'PENDING_APPROVAL' && <button onClick={() => onArchive(true)}>Archive</button>}
+            {row.status === 'ARCHIVED' && <button onClick={() => onArchive(false)}>Restore</button>}
+            {row._count.attempts === 0 && (
+              <button className="danger" onClick={onDelete}>
+                Delete
+              </button>
+            )}
+          </div>
+        </details>
+      </div>
+    </article>
+  );
+}
+
+// ------------------------------------------------------
+// Head of Programs: approval queue
+// ------------------------------------------------------
+
+type ReviewTab = 'PENDING_APPROVAL' | 'CHANGES_REQUESTED' | 'APPROVED' | 'ALL';
+
+export function LiveAssessmentApprovals() {
+  const papers = useLoader(() => listAssessments());
+  const action = useAction();
+  const [tab, setTab] = useState<ReviewTab>('PENDING_APPROVAL');
+  const [kind, setKind] = useState<AssessmentKind | ''>('');
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<AssessmentDetail | null>(null);
+  const [resultsFor, setResultsFor] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+
+  const rows = (papers.data ?? []).filter((row) => row.status !== 'DRAFT');
+  const filtered = rows.filter(
+    (row) =>
+      (!kind || row.kind === kind) &&
+      `${row.title} ${row.course.code} ${fullName(row.createdBy)}`.toLowerCase().includes(query.toLowerCase()),
+  );
+  const visible = filtered
+    .filter((row) => tab === 'ALL' || row.status === tab)
+    .sort((a, b) => (a.submittedAt ?? a.updatedAt).localeCompare(b.submittedAt ?? b.updatedAt));
+  const count = (status: ReviewTab) => rows.filter((row) => status === 'ALL' || row.status === status).length;
+
+  async function review(row: Assessment) {
+    setNote('');
+    await action.run(async () => setOpen(await getAssessment(row.id)));
+  }
+
+  async function decide(approve: boolean) {
+    if (!open) return;
+    if (!approve && note.trim().length < 3) {
+      action.setError('Tell the lecturer what needs to change.');
+      return;
+    }
+    const ok = await action.run(
+      () => (approve ? approveAssessment(open.id, note.trim()) : requestAssessmentChanges(open.id, note.trim())),
+      approve ? `“${open.title}” approved. Students will see it from ${formatDateTime(open.opensAt)}.` : `“${open.title}” returned to ${fullName(open.createdBy)} with your comments.`,
+    );
+    if (ok) {
+      setOpen(null);
+      void papers.reload();
+    }
+  }
+
+  return (
+    <div className="lp-page sa-page">
+      <h1>Exam Approval</h1>
+      <LecturerHero
+        eyebrow="ASSESSMENT QUALITY"
+        title="Check every paper before students see it."
+        copy="Lecturers send multiple-choice quizzes and exams here. Review the questions, marks and answer key, then approve or return them with comments."
+      />
+      <LecturerStats
+        items={[
+          ['Awaiting approval', count('PENDING_APPROVAL')],
+          ['Returned for changes', count('CHANGES_REQUESTED')],
+          ['Approved', count('APPROVED')],
+          ['Exams waiting', rows.filter((row) => row.kind === 'EXAM' && row.status === 'PENDING_APPROVAL').length],
+        ]}
+      />
+      <Banner
+        notice={action.notice}
+        error={(!open && action.error) || papers.error}
+        onClear={() => {
+          action.setNotice('');
+          action.setError('');
+        }}
+      />
+      <div className="lp-list-toolbar aq-toolbar">
+        <div className="lp-tabs">
+          {(
+            [
+              ['PENDING_APPROVAL', 'Awaiting approval'],
+              ['CHANGES_REQUESTED', 'Returned'],
+              ['APPROVED', 'Approved'],
+              ['ALL', 'All'],
+            ] as const
+          ).map(([value, label]) => (
+            <button key={value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>
+              {label}
+              {value === 'PENDING_APPROVAL' && count(value) > 0 && <em className="aq-tab-count">{count(value)}</em>}
+            </button>
+          ))}
+        </div>
+        <div className="lp-filters">
+          <select aria-label="Type" value={kind} onChange={(event) => setKind(event.target.value as AssessmentKind | '')}>
+            <option value="">Quizzes and exams</option>
+            <option value="QUIZ">Quizzes</option>
+            <option value="EXAM">Exams</option>
+          </select>
+          <input type="search" aria-label="Search papers" placeholder="Search title, course or lecturer" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+      </div>
+
+      {papers.loading && !papers.data ? (
+        <LoadingState label="Loading papers…" />
+      ) : visible.length ? (
+        <section className="lp-panel">
+          <LecturerTable headings={['Paper', 'Course', 'Lecturer', 'Questions', 'Window', 'Status', '']}>
+            {visible.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  <KindBadge kind={row.kind} /> <strong>{row.title}</strong>
+                  <small>Sent {formatDateTime(row.submittedAt ?? row.updatedAt)}</small>
+                </td>
+                <td>{row.course.code}</td>
+                <td>{fullName(row.createdBy)}</td>
+                <td>
+                  {row._count.questions} · {row.totalMarks} marks
+                  <small>{minutesLabel(row.durationMinutes)}</small>
+                </td>
+                <td>
+                  {formatDateTime(row.opensAt)}
+                  <small>to {formatDateTime(row.closesAt)}</small>
+                </td>
+                <td>
+                  <AssessmentPill item={row} />
+                </td>
+                <td>
+                  {row.status === 'PENDING_APPROVAL' ? (
+                    <button className="lp-primary" onClick={() => review(row)}>
+                      Review →
+                    </button>
+                  ) : row.status === 'APPROVED' || row.status === 'ARCHIVED' ? (
+                    <button className="lp-link" onClick={() => setResultsFor(row.id)}>
+                      Results →
+                    </button>
+                  ) : (
+                    <button className="lp-link" onClick={() => review(row)}>
+                      View →
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </LecturerTable>
+        </section>
+      ) : (
+        <EmptyState title={tab === 'PENDING_APPROVAL' ? 'Nothing waiting for you' : 'No papers here'}>
+          {tab === 'PENDING_APPROVAL' ? 'Papers appear here when a lecturer sends a quiz or exam for approval.' : 'Try another tab.'}
+        </EmptyState>
+      )}
+
+      {open && (
+        <LecturerDialog label={`Review ${KIND_LABELS[open.kind].toLowerCase()}`} onClose={() => setOpen(null)} wide>
+          <div className="aq-preview-head">
+            <KindBadge kind={open.kind} /> <AssessmentPill item={open} />
+            <h2>{open.title}</h2>
+            {open.instructions && <p className="lp-muted">{open.instructions}</p>}
+          </div>
+          <PaperFacts item={open} />
+          <ReviewChecks paper={open} />
+          <h3 className="aq-section-title">Questions and answer key</h3>
+          <PaperPreview paper={open} />
+          {open.status === 'PENDING_APPROVAL' ? (
+            <div className="aq-decision">
+              <label>
+                Comments for {fullName(open.createdBy)}
+                <textarea rows={3} value={note} maxLength={2000} placeholder="Required when returning the paper; optional when approving." onChange={(event) => setNote(event.target.value)} />
+              </label>
+              <Banner error={action.error} />
+              <div className="lp-actions">
+                <button className="lp-primary" disabled={action.busy} onClick={() => decide(true)}>
+                  ✓ Approve and publish
+                </button>
+                <button className="lp-outline" disabled={action.busy} onClick={() => decide(false)}>
+                  Return for changes
+                </button>
+              </div>
+            </div>
+          ) : (
+            open.reviewNote && (
+              <p className="aq-callout">
+                <strong>Your comments:</strong> {open.reviewNote}
+              </p>
+            )
+          )}
+        </LecturerDialog>
+      )}
+      {resultsFor && <ResultsDialog assessmentId={resultsFor} onClose={() => setResultsFor(null)} />}
+    </div>
+  );
+}
+
+/** Quick quality checks to help the reviewer. */
+function ReviewChecks({ paper }: { paper: AssessmentDetail }) {
+  const now = useNow(60_000);
+  const keys = paper.questions.map((question) => question.choices.findIndex((choice) => choice.isCorrect));
+  const letters = keys.map((index) => LETTERS[index] ?? '?');
+  const spread = new Set(letters).size;
+  const minutes = paper.durationMinutes ?? 0;
+  const checks: [boolean, string][] = [
+    [paper.questions.length > 0, `${paper.questions.length} questions worth ${marksLabel(paper.totalMarks)}`],
+    [
+      paper.questions.length < 4 || spread > 1,
+      spread > 1 ? `Correct answers are spread over ${spread} letters (${letters.join(' ')})` : `Every correct answer is ${letters[0]}${paper.shuffleChoices ? ' (choices are shuffled for students)' : ''}`,
+    ],
+    [paper.kind !== 'EXAM' || minutes > 0, minutes ? `${minutes} minutes, about ${Math.round((minutes * 60) / Math.max(1, paper.questions.length))}s per question` : 'No time limit'],
+    [!now || new Date(paper.closesAt).getTime() > now, now && new Date(paper.closesAt).getTime() <= now ? 'The closing time has already passed' : `Closes ${formatDateTime(paper.closesAt)}`],
+    [paper.questions.every((question) => question.explanation), paper.questions.every((question) => question.explanation) ? 'Every question has an explanation' : 'Some questions have no explanation'],
+  ];
+  return (
+    <ul className="aq-checks">
+      {checks.map(([ok, text]) => (
+        <li key={text} className={ok ? 'ok' : 'warn'}>
+          <span aria-hidden="true">{ok ? '✓' : '!'}</span>
+          {text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+

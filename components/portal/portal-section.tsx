@@ -1,4 +1,5 @@
 
+import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
 import type { RoleSlug } from '@/lib/demo-data';
 
@@ -64,6 +65,32 @@ import {
   StudentResults,
 } from '@/components/student/student-experience';
 
+import { DemoSwitch, EmptyState } from '@/components/learning/shared';
+import { LiveAssessmentApprovals, LiveLecturerAssessments } from '@/components/assessments/staff-assessments';
+import { LiveStudentQuizzes } from '@/components/assessments/student-assessments';
+import {
+  LiveLecturerAssignments,
+  LiveLecturerCourses,
+  LiveLecturerLiveClasses,
+  LiveLecturerMarking,
+  LiveLecturerMaterials,
+  LiveLecturerStudents,
+} from '@/components/learning/lecturer-live';
+import {
+  LiveStudentAssessments,
+  LiveStudentCourses,
+  LiveStudentLearningSpace,
+} from '@/components/learning/student-live';
+import { HopEnrolmentMonitoring, HopLecturersWorkspace } from '@/components/learning/hop-live';
+import { SystemAdminOverview } from '@/components/system-admin/admin-overview';
+import { StaffManagementLive } from '@/components/system-admin/admin-people';
+import { AuditTrailLive, SecuritySessionsLive } from '@/components/system-admin/admin-security';
+import { BackupsLive, IntegrationsLive, SystemSettingsLive } from '@/components/system-admin/admin-platform';
+import { MailerLive } from '@/components/system-admin/admin-mailer';
+import { SystemReportsLive } from '@/components/system-admin/admin-reports';
+import { AcademicYearsWorkspace } from '@/components/academic-years/academic-years-workspace';
+import { StudentAcademicYears } from '@/components/academic-years/student-academic-years';
+
 import { supportsLearningContent } from '@/lib/learning-routing';
 import { supportsAccountContent } from '@/lib/account-routing';
 import { supportsManagementContent } from '@/lib/management-routing';
@@ -82,6 +109,8 @@ export function PortalSection({
       <StudentOverview />
     ) : role === 'lecturer' ? (
       <LecturerOverview />
+    ) : role === 'system-admin' ? (
+      <DemoSwitch demo={<RoleOverview role={role} />} live={<SystemAdminOverview />} />
     ) : (
       <RoleOverview role={role} />
     );
@@ -104,12 +133,35 @@ export function PortalSection({
   }
 
   // Student workspace.
+  // Signed-in users get live data; demo mode keeps the illustrative screens.
   if (role === 'student' && section === 'My Courses') {
-    return <StudentCourses />;
+    return <DemoSwitch demo={<StudentCourses />} live={<LiveStudentCourses />} />;
+  }
+
+  if (role === 'student' && section === 'Learning Space') {
+    return (
+      <DemoSwitch
+        demo={<LearningContent role={role} section={section} />}
+        live={<LiveStudentLearningSpace />}
+      />
+    );
+  }
+
+  if (role === 'student' && section === 'Academic Years') {
+    return (
+      <DemoSwitch
+        demo={
+          <EmptyState title="Academic years need a signed-in account">
+            Sign in to see your current academic year and every previous one.
+          </EmptyState>
+        }
+        live={<StudentAcademicYears />}
+      />
+    );
   }
 
   if (role === 'student' && section === 'Assessments') {
-    return <StudentAssessments />;
+    return <DemoSwitch demo={<StudentAssessments />} live={<LiveStudentAssessments />} />;
   }
 
   if (role === 'student' && section === 'Fees') {
@@ -122,19 +174,19 @@ export function PortalSection({
 
   // Lecturer workspace.
   if (role === 'lecturer' && section === 'My Courses') {
-    return <LecturerCourses />;
+    return <DemoSwitch demo={<LecturerCourses />} live={<LiveLecturerCourses />} />;
   }
 
   if (role === 'lecturer' && section === 'Materials') {
-    return <LecturerMaterials />;
+    return <DemoSwitch demo={<LecturerMaterials />} live={<LiveLecturerMaterials />} />;
   }
 
   if (role === 'lecturer' && section === 'Live Classes') {
-    return <LecturerLiveClasses />;
+    return <DemoSwitch demo={<LecturerLiveClasses />} live={<LiveLecturerLiveClasses />} />;
   }
 
   if (role === 'lecturer' && section === 'Enrolled Students') {
-    return <LecturerStudents />;
+    return <DemoSwitch demo={<LecturerStudents />} live={<LiveLecturerStudents />} />;
   }
 
   if (role === 'lecturer' && section === 'My Lecturer Profile') {
@@ -142,18 +194,36 @@ export function PortalSection({
   }
 
   if (role === 'lecturer' && section === 'Assignments') {
-    return <LecturerAssignments />;
+    return <DemoSwitch demo={<LecturerAssignments />} live={<LiveLecturerAssignments />} />;
   }
 
   if (role === 'lecturer' && section === 'Quizzes & Exams') {
-    return <LecturerQuizzes />;
+    return <DemoSwitch demo={<LecturerQuizzes />} live={<LiveLecturerAssessments />} />;
+  }
+
+  if (role === 'student' && section === 'Quizzes & Exams') {
+    return (
+      <DemoSwitch
+        demo={<EmptyState title="Quizzes & exams">Sign in to sit the quizzes and exams your lecturers publish.</EmptyState>}
+        live={<LiveStudentQuizzes />}
+      />
+    );
+  }
+
+  if (role === 'head-of-programs' && section === 'Exam Approval') {
+    return <DemoSwitch demo={<WorkflowWorkspace role={role} section={section} />} live={<LiveAssessmentApprovals />} />;
   }
 
   if (
     role === 'lecturer' &&
     (section === 'Submissions' || section === 'Marks')
   ) {
-    return <LecturerMarking section={section} />;
+    return (
+      <DemoSwitch
+        demo={<LecturerMarking section={section} />}
+        live={<LiveLecturerMarking section={section} />}
+      />
+    );
   }
 
   if (role === 'lecturer' && section === 'Announcements') {
@@ -189,12 +259,52 @@ export function PortalSection({
     return <SystemAdminUsers />;
   }
 
+  // Staff details and institutional mail are shared with Administration.
+  if ((role === 'system-admin' || role === 'administration') && section === 'Staff Management') {
+    return (
+      <DemoSwitch demo={<ManagementContent role={role} section={section} />} live={<StaffManagementLive role={role} />} />
+    );
+  }
+
+  if ((role === 'system-admin' || role === 'administration') && section === 'Mailer') {
+    return <DemoSwitch demo={<ManagementContent role={role} section={section} />} live={<MailerLive />} />;
+  }
+
+  if (role === 'system-admin') {
+    const live: Record<string, ReactNode> = {
+      'Academic Setup': <HopEnrolmentMonitoring title="Academic Setup" />,
+      'Security & Sessions': <SecuritySessionsLive />,
+      'Audit Trail': <AuditTrailLive />,
+      Integrations: <IntegrationsLive />,
+      Backups: <BackupsLive />,
+      'System Settings': <SystemSettingsLive />,
+      'System Reports': <SystemReportsLive />,
+    };
+    if (section in live) {
+      return <DemoSwitch demo={<ManagementContent role={role} section={section} />} live={live[section]} />;
+    }
+  }
+
   if (role === 'system-admin' && section === 'Programmes') {
     return <ProgrammesManager />;
   }
 
   if (role === 'system-admin' && section === 'Courses') {
     return <CoursesManager />;
+  }
+
+  // Academic years: the Head of Programs runs them, the Head of HOSOM follows them (view only).
+  if ((role === 'head-of-programs' || role === 'head-of-hosom') && section === 'Academic Years') {
+    return (
+      <DemoSwitch
+        demo={
+          <EmptyState title="Academic years need a signed-in account">
+            Sign in as the Head of Programs to create academic years, place their classes and let them start on time.
+          </EmptyState>
+        }
+        live={<AcademicYearsWorkspace />}
+      />
+    );
   }
 
   // Head of Programs workspace.
@@ -204,6 +314,24 @@ export function PortalSection({
 
   if (role === 'head-of-programs' && section === 'Courses') {
     return <HopCoursesManager />;
+  }
+
+  if (role === 'head-of-programs' && section === 'Lecturers') {
+    return (
+      <DemoSwitch
+        demo={<ManagementContent role={role} section={section} />}
+        live={<HopLecturersWorkspace />}
+      />
+    );
+  }
+
+  if (role === 'head-of-programs' && section === 'Enrolment Monitoring') {
+    return (
+      <DemoSwitch
+        demo={<ManagementContent role={role} section={section} />}
+        live={<HopEnrolmentMonitoring />}
+      />
+    );
   }
 
   if (role === 'head-of-programs' && section === 'Intake Management') {

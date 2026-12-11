@@ -9,8 +9,8 @@ export const programmes = [
 export const roles = {
   student: { label: 'Student', person: 'Thoko Banda', id: 'HOSOM/2026/014', subtitle: 'Diploma in Theology', groups: [
     { label: 'WORKSPACE', items: ['Overview'] },
-    { label: 'LEARNING', items: ['My Courses', 'Learning Space', 'Assessments', 'Timetable', 'Library'] },
-    { label: 'ACADEMIC RECORDS', items: ['Results', 'Transcript'] },
+    { label: 'LEARNING', items: ['My Courses', 'Learning Space', 'Assessments', 'Quizzes & Exams', 'Timetable', 'Library'] },
+    { label: 'ACADEMIC RECORDS', items: ['Academic Years', 'Results', 'Transcript'] },
     { label: 'STUDENT SERVICES', items: ['Fees', 'Announcements', 'Events', 'Notifications'] },
   ] },
   lecturer: { label: 'Lecturer', person: 'Dr. Daniel Phiri', id: 'HOSOM/LEC/001', subtitle: 'Teaching workspace', groups: [
@@ -37,12 +37,13 @@ export const roles = {
   ] },
   'head-of-programs': { label: 'Head of Programs', person: 'Ruth Mbewe', id: 'HOSOM/HOP/001', subtitle: 'Academic management', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
-    { label: 'ACADEMIC SETUP', items: ['Intake Management', 'Programmes', 'Courses', 'Lecturers', 'Enrolment Monitoring', 'Assessment Monitoring', 'Academic Progress'] },
+    { label: 'ACADEMIC SETUP', items: ['Academic Years', 'Intake Management', 'Programmes', 'Courses', 'Lecturers', 'Enrolment Monitoring', 'Assessment Monitoring', 'Academic Progress'] },
     { label: 'APPROVALS', items: ['Admission Approvals', 'Approvals', 'Exam Approval', 'Results Approval'] },
     { label: 'INSIGHTS & COMMUNICATION', items: ['Reports', 'Operations', 'Events', 'Announcements'] },
   ] },
   'head-of-hosom': { label: 'Head of HOSOM', person: 'Head of HOSOM', id: 'HOSOM/HEAD/001', subtitle: 'School leadership', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
+    { label: 'ACADEMICS', items: ['Academic Years'] },
     { label: 'LEADERSHIP', items: ['Approvals', 'Reports', 'Operations', 'Events', 'Announcements'] },
   ] },
   director: { label: 'Director / Chancellor', person: 'Samuel Phiri', id: 'HOSOM/DIR/001', subtitle: 'Executive oversight', groups: [

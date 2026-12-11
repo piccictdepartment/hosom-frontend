@@ -637,7 +637,7 @@ export function setDemoModeEnabled(enabled: boolean) {
 export async function apiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
     body?: unknown;
     token?: string | null;
   } = {},
