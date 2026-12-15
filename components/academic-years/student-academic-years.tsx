@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { LecturerHero, LecturerNote, LecturerStats } from '@/components/lecturer/lecturer-pages';
+import { LecturerHero, LecturerNote } from '@/components/lecturer/lecturer-pages';
 import { Banner, EmptyState, LoadingState, StatusPill, useLoader } from '@/components/learning/shared';
-import { fullName } from '@/lib/learning-api';
-import { formatYearDate, listMyAcademicYears, plural, type StudentYear, type StudentYearCourse } from '@/lib/academic-years-api';
+import { formatYearDate, listMyAcademicYears, plural, type StudentYear } from '@/lib/academic-years-api';
+import { StudentYearRecordView } from './student-year-record';
 import './academic-years.css';
 
 const YEAR_STATUS: Record<StudentYear['status'], [string, string]> = {
@@ -12,52 +12,8 @@ const YEAR_STATUS: Record<StudentYear['status'], [string, string]> = {
   COMPLETED: ['COMPLETED', 'Completed'],
   UPCOMING: ['UPCOMING', 'Upcoming'],
 };
-const COURSE_STATUS: Record<StudentYearCourse['status'], [string, string]> = {
-  ACTIVE: ['ACTIVE', 'In progress'],
-  COMPLETED: ['COMPLETED', 'Completed'],
-  DROPPED: ['DROPPED', 'Dropped'],
-  INACTIVE: ['INACTIVE', 'Inactive'],
-};
-
 function percent(value: number | null) {
   return value === null ? '—' : `${Math.round(value)}%`;
-}
-
-function CourseCard({ row }: { row: StudentYearCourse }) {
-  const lecturer = [...row.course.lecturers].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))[0];
-  const [tone, label] = COURSE_STATUS[row.status];
-  return (
-    <article className={`ay-course${row.status === 'DROPPED' ? ' dropped' : ''}`}>
-      <div className="ay-course-head">
-        <div>
-          <strong>{row.course.code}</strong>
-          <small>{row.course.title}</small>
-        </div>
-        <StatusPill status={tone} label={label} />
-      </div>
-      <p>
-        {lecturer ? fullName(lecturer.lecturer) : 'Lecturer to be confirmed'}
-        {row.program ? ` · ${row.program.code}` : ''}
-        {row.completedAt ? ` · completed ${formatYearDate(row.completedAt)}` : ''}
-      </p>
-      <dl>
-        <div>
-          <dt>Credits</dt>
-          <dd>{row.course.credits}</dd>
-        </div>
-        <div>
-          <dt>Average mark</dt>
-          <dd title={row.publishedMarks ? `${plural(row.publishedMarks, 'published mark')}` : 'No published marks yet'}>{percent(row.averageMark)}</dd>
-        </div>
-        <div>
-          <dt>Attendance</dt>
-          <dd title={row.attendance ? `${row.attendance.attended} of ${plural(row.attendance.sessions, 'live class')}` : 'No attendance recorded yet'}>
-            {row.attendance ? `${row.attendance.rate}%` : '—'}
-          </dd>
-        </div>
-      </dl>
-    </article>
-  );
 }
 
 /** A student's academic years: the current one and every previous year, with courses term by term. */
@@ -77,7 +33,7 @@ export function StudentAcademicYears() {
       <LecturerHero
         eyebrow="MY ACADEMIC YEARS"
         title="Every year of your studies, in one place."
-        copy="Follow your current academic year and look back at previous ones: the courses you took each term, your published marks and your attendance."
+        copy="Pick a year to see its full record: your results, every assignment, quiz and exam, the materials you studied and the live classes you attended, term by term."
       />
       <Banner error={years.error} />
 
@@ -107,32 +63,7 @@ export function StudentAcademicYears() {
 
           {selected && (
             <>
-              <LecturerStats
-                items={[
-                  ['Courses', selected.summary.courses],
-                  ['Credits completed', `${selected.summary.creditsCompleted} / ${selected.summary.credits}`],
-                  ['Average mark', percent(selected.summary.averageMark)],
-                  ['Attendance', percent(selected.summary.attendanceRate)],
-                ]}
-              />
-
-              {selected.terms.map((term) => (
-                <section key={term.id ?? term.name} className="lp-panel">
-                  <div className="ay-term-block">
-                    <h3>
-                      {term.label} {term.isCurrent && <StatusPill status="LIVE" label="Current term" />}
-                      <small>
-                        {term.startDate ? `${formatYearDate(term.startDate)} – ${formatYearDate(term.endDate)}` : ''} · {plural(term.courses.length, 'course')}
-                      </small>
-                    </h3>
-                    <div className="ay-course-grid">
-                      {term.courses.map((row) => (
-                        <CourseCard key={row.enrollmentId} row={row} />
-                      ))}
-                    </div>
-                  </div>
-                </section>
-              ))}
+              <StudentYearRecordView key={selected.key} yearKey={selected.key} yearName={selected.name} />
 
               {marked.length > 1 && (
                 <section className="lp-panel">

@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
 import { LecturerDialog, LecturerHero, LecturerNote, LecturerStats, LecturerTable } from '@/components/lecturer/lecturer-pages';
 import { Banner, EmptyState, LoadingState, StatusPill, useAction, useLoader, useNow } from '@/components/learning/shared';
@@ -10,9 +12,11 @@ import { describeError } from '@/lib/system-admin-api';
 import {
   STATE_LABELS,
   addYearClasses,
+  addYearIntakes,
   addYearProgrammes,
   addYearTerm,
   closeAcademicYear,
+  copyIntakeCourses,
   copyYearProgrammes,
   createAcademicYear,
   deleteAcademicYear,
@@ -23,6 +27,7 @@ import {
   pauseAcademicYear,
   plural,
   removeYearClass,
+  removeYearIntake,
   removeYearProgramme,
   removeYearTerm,
   startAcademicYear,
@@ -31,28 +36,27 @@ import {
   syncAcademicYear,
   updateAcademicYear,
   updateYearClass,
-  updateYearProgramme,
   updateYearTerm,
   yearProgress,
   type AcademicYear,
-  type CatalogueCourse,
   type CatalogueProgramme,
   type EnrolmentResult,
   type ProgrammeAssignmentInput,
   type YearClass,
+  type YearIntake,
   type YearProgramme,
-  type YearProgrammeStatus,
   type YearState,
   type YearTerm,
 } from '@/lib/academic-years-api';
+import { ClassesDialog, DeleteButton, IntakeBoard, IntakesDialog, lecturerNames, type IntakePick } from './programme-intakes';
 import './academic-years.css';
 
 type Filter = 'all' | 'PLANNING' | 'RUNNING' | 'CLOSED';
 type Dialog =
   | { kind: 'year'; year: AcademicYear | null }
   | { kind: 'programmes' }
-  | { kind: 'programme'; row: YearProgramme }
-  | { kind: 'classes'; row: YearProgramme }
+  | { kind: 'intakes'; row: YearProgramme }
+  | { kind: 'classes'; row: YearProgramme; intake: YearIntake | null; termId: string }
   | { kind: 'class'; row: YearProgramme; item: YearClass }
   | { kind: 'term'; term: YearTerm | null };
 
@@ -72,14 +76,6 @@ function matches(state: YearState, filter: Filter) {
 
 function YearPill({ state }: { state: YearState }) {
   return <StatusPill status={stateTone(state)} label={STATE_LABELS[state]} />;
-}
-
-function lecturerNames(course: { lecturers: { isPrimary: boolean; lecturer: { firstName: string; surname: string } }[] }) {
-  if (!course.lecturers.length) return null;
-  return [...course.lecturers]
-    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
-    .map((row) => fullName(row.lecturer))
-    .join(', ');
 }
 
 function enrolmentNotice(name: string, result: EnrolmentResult, verb: string) {
@@ -204,12 +200,23 @@ function YearTimeline({ year, now }: { year: AcademicYear; now: number }) {
 function Readiness({ year }: { year: AcademicYear }) {
   const offered = year.programs.filter((row) => row.status === 'OFFERED');
   const items: { ok: boolean; text: string; warn?: boolean }[] = [
-    { ok: year.terms.length > 0, text: year.terms.length ? `${plural(year.terms.length, 'term')} set` : 'Add at least one term' },
+    { ok: year.terms.length > 0, text: year.terms.length ? `${plural(year.terms.length, 'semester')} set` : 'Add at least one semester' },
     { ok: offered.length > 0, text: offered.length ? `${plural(offered.length, 'programme')} offered` : 'Offer at least one programme' },
-    { ok: year.summary.classes > 0, text: year.summary.classes ? `${plural(year.summary.classes, 'class')} scheduled` : 'Add classes to a programme' },
+    {
+      ok: year.summary.intakes > 0,
+      text: year.summary.intakes ? `${plural(year.summary.intakes, 'intake')} studying` : 'Add the intakes studying each programme',
+    },
+    { ok: year.summary.classes > 0, text: year.summary.classes ? `${plural(year.summary.classes, 'course')} placed in semesters` : 'Place courses in the semesters' },
   ];
-  if (year.readiness.programmesWithoutClasses.length && year.summary.classes > 0) {
-    items.push({ ok: false, warn: true, text: `No classes yet for ${year.readiness.programmesWithoutClasses.join(', ')} (their students will not be enrolled)` });
+  if (year.readiness.programmesWithoutIntakes.length && offered.length) {
+    items.push({ ok: false, warn: true, text: `No intakes yet for ${year.readiness.programmesWithoutIntakes.join(', ')}` });
+  }
+  if (year.readiness.intakesWithoutCourses.length) {
+    items.push({ ok: false, warn: true, text: `No courses yet for ${year.readiness.intakesWithoutCourses.join(', ')} (their students will not be enrolled)` });
+  }
+  const unplaced = offered.reduce((sum, row) => sum + row.unplacedStudents.filter((group) => group.intake?.trim()).reduce((total, group) => total + group.students, 0), 0);
+  if (unplaced && year.summary.intakes) {
+    items.push({ ok: false, warn: true, text: `${plural(unplaced, 'student')} belong to an intake not added to this year` });
   }
   return (
     <div className={`ay-readiness${year.readiness.ready ? ' ready' : ''}`}>
@@ -227,14 +234,141 @@ function Readiness({ year }: { year: AcademicYear }) {
         {year.state === 'PAUSED'
           ? 'Resuming enrols any students who joined a programme since the year was paused.'
           : year.autoStart
-            ? `On ${formatYearDate(year.startDate)} the year activates by itself and enrols about ${plural(year.summary.eligibleStudents ?? 0, 'student')} in their programme's classes.`
+            ? `On ${formatYearDate(year.startDate)} the year activates by itself and enrols about ${plural(year.summary.eligibleStudents ?? 0, 'student')} in their intake's courses.`
             : 'Automatic start is off: start the year yourself when it is ready.'}
       </p>
     </div>
   );
 }
 
-export function AcademicYearsWorkspace() {
+/** The programmes offered in a year, one row each, with Manage (its own page) and Delete. */
+function ProgrammesTable({
+  year,
+  yearPath,
+  editable,
+  onRemove,
+}: {
+  year: AcademicYear;
+  yearPath: string;
+  editable: boolean;
+  onRemove: (row: YearProgramme) => void;
+}) {
+  const started = Boolean(year.startedAt);
+  return (
+    <div className="ay-ptable">
+      <LecturerTable headings={['Programme', 'Intakes', 'Courses', started ? 'Enrolled' : 'To enrol', 'Status', 'Actions']}>
+        {year.programs.map((row) => {
+          const href = `${yearPath}/programmes/${row.id}`;
+          const empty = row.intakes.filter((intake) => !intake.courses);
+          const credits = row.classes.reduce((sum, item) => sum + item.course.credits, 0);
+          return (
+            <tr key={row.id} className={row.status === 'SUSPENDED' ? 'ay-row-muted' : ''}>
+              <td>
+                <Link href={href} className="ay-ptable-name">
+                  <strong>{row.program.code}</strong>
+                  <span>{row.program.name}</span>
+                </Link>
+                <small>
+                  {row.program.awardType}
+                  {row.program.duration ? ` · ${row.program.duration}` : ''}
+                  {row.intakeCapacity ? ` · capacity ${row.intakeCapacity}` : ''}
+                </small>
+              </td>
+              <td>
+                {row.intakes.length ? (
+                  <span className="ay-chips">
+                    {row.intakes.slice(0, 3).map((intake) => (
+                      <span key={intake.id} className={`ay-chip${intake.courses ? '' : ' warn'}`} title={intake.courses ? plural(intake.courses, 'course') : 'No courses yet'}>
+                        {intake.name}
+                      </span>
+                    ))}
+                    {row.intakes.length > 3 && <span className="ay-chip more">+{row.intakes.length - 3}</span>}
+                  </span>
+                ) : (
+                  <span className="ay-warn-text">No intakes yet</span>
+                )}
+                {empty.length > 0 && row.intakes.length > 0 && <small className="ay-warn-text">{plural(empty.length, 'intake')} without courses</small>}
+              </td>
+              <td>
+                <strong>{row.classes.length}</strong>
+                <small>{plural(credits, 'credit')}</small>
+              </td>
+              <td>{started ? row.enrolledStudents : (row.eligibleStudents ?? '—')}</td>
+              <td>
+                <StatusPill status={row.status === 'OFFERED' ? 'ACTIVE' : 'SUSPENDED'} label={row.status === 'OFFERED' ? 'Offered' : 'Suspended'} />
+              </td>
+              <td>
+                <div className="ll-row-actions">
+                  <Link href={href} className="lp-primary ay-manage">
+                    {editable ? 'Manage' : 'View'}
+                  </Link>
+                  {editable && (
+                    <button type="button" className="lp-link ll-danger-link" onClick={() => onRemove(row)}>
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </LecturerTable>
+    </div>
+  );
+}
+
+/** One academic year on the overview: where it is in its life, what it holds, and what it still needs. */
+function YearCard({ year, href, now }: { year: AcademicYear; href: string; now: number }) {
+  const progress = now && year.phase === 'IN_PROGRESS' ? yearProgress(year, now) : null;
+  const todo = year.readiness.blockers.length;
+  const status =
+    year.state === 'PLANNING' || year.state === 'PAUSED'
+      ? todo
+        ? { tone: 'todo', text: `${plural(todo, 'step')} before it can start` }
+        : { tone: 'ok', text: year.autoStart ? `Ready · starts ${formatYearDate(year.startDate)}` : 'Ready to start' }
+      : year.state === 'ACTIVE'
+        ? { tone: 'live', text: `Running · closes after ${formatYearDate(year.endDate)}` }
+        : { tone: 'done', text: `Closed ${formatYearDate(year.closedAt)}` };
+  return (
+    <Link href={href} className={`ay-card ay-card-${year.state.toLowerCase()}`}>
+      <span className="ay-card-head">
+        <strong>{year.name}</strong>
+        <YearPill state={year.state} />
+      </span>
+      <small>
+        {formatYearDate(year.startDate)} – {formatYearDate(year.endDate)} · {plural(year.summary.terms, 'semester')}
+      </small>
+      {progress !== null && (
+        <span className="ay-card-progress" aria-label={`${progress}% through ${year.name}`}>
+          <span style={{ width: `${progress}%` }} />
+        </span>
+      )}
+      <span className="ay-card-stats">
+        <span>
+          <b>{year.summary.offered}</b> programmes
+        </span>
+        <span>
+          <b>{year.summary.intakes}</b> intakes
+        </span>
+        <span>
+          <b>{year.summary.classes}</b> courses
+        </span>
+        <span>
+          <b>{year.startedAt ? year.summary.enrolledStudents : (year.summary.eligibleStudents ?? 0)}</b> {year.startedAt ? 'enrolled' : 'to enrol'}
+        </span>
+      </span>
+      <span className={`ay-card-status ${status.tone}`}>{status.text}</span>
+      <span className="ay-card-open">Open year →</span>
+    </Link>
+  );
+}
+
+/**
+ * Academic years. Without `yearId` it is the overview: every year as a card, and creating a new one.
+ * With `yearId` it is that year's own page: its semesters, programmes, intakes and courses.
+ */
+export function AcademicYearsWorkspace({ yearId, assignmentId, basePath }: { yearId?: string; assignmentId?: string; basePath: string }) {
+  const router = useRouter();
   const { user } = useAuth();
   const canManage = user?.role === 'HEAD_OF_PROGRAMS' || user?.role === 'SYSTEM_ADMIN';
   const years = useLoader(listAcademicYears);
@@ -245,15 +379,16 @@ export function AcademicYearsWorkspace() {
   const now = useNow(60_000);
 
   const [filter, setFilter] = useState<Filter>('all');
-  const [picked, setPicked] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [programmePicks, setProgrammePicks] = useState<Record<string, string>>({});
-  const [coursePicks, setCoursePicks] = useState<Record<string, string>>({});
   const [copyFrom, setCopyFrom] = useState('');
 
   const all = useMemo(() => years.data ?? [], [years.data]);
   const visible = all.filter((year) => matches(year.state, filter));
-  const selected = all.find((year) => year.id === picked) ?? visible[0] ?? null;
+  const selected = yearId ? (all.find((year) => year.id === yearId) ?? null) : null;
+  const yearPath = `${basePath}/${yearId ?? ''}`;
+  // On a programme's own page: the programme (its assignment in the year) being managed.
+  const programmeRow = assignmentId && selected ? (selected.programs.find((row) => row.id === assignmentId) ?? null) : null;
   const programmes = programmeCatalogue.data ?? [];
   const courses = courseCatalogue.data ?? [];
   const running = all.find((year) => year.state === 'ACTIVE') ?? null;
@@ -272,7 +407,6 @@ export function AcademicYearsWorkspace() {
   function open(next: Dialog) {
     clearMessages();
     setProgrammePicks({});
-    setCoursePicks({});
     setDialog(next);
   }
 
@@ -306,7 +440,7 @@ export function AcademicYearsWorkspace() {
       }
       const created = await createAcademicYear({ ...input, terms: Number(form.get('terms') ?? 2), programs: toAssignments(programmePicks) });
       store(created);
-      setPicked(created.id);
+      router.push(`${basePath}/${created.id}`);
       void programmeCatalogue.reload();
       return `${created.name} created with ${plural(created.summary.terms, 'term')} and ${plural(created.summary.programmes, 'programme')}. Next, add the classes for each programme.`;
     });
@@ -327,38 +461,130 @@ export function AcademicYearsWorkspace() {
     });
   }
 
-  async function saveProgramme(event: FormEvent<HTMLFormElement>, row: YearProgramme) {
-    event.preventDefault();
+  /** Applies the courses assigned to and revoked from one intake's semester. Throws so the dialog stays open on failure. */
+  async function saveClasses(row: YearProgramme, intake: YearIntake | null, termId: string, addCourseIds: string[], removes: YearClass[], notes: string | null) {
     if (!selected) return;
-    const form = new FormData(event.currentTarget);
-    const capacity = String(form.get('intakeCapacity') ?? '').trim();
+    const term = selected.terms.find((item) => item.id === termId);
     await save(async () => {
-      store(
-        await updateYearProgramme(selected.id, row.id, {
-          status: String(form.get('status')) as YearProgrammeStatus,
-          intakeCapacity: capacity ? Number(capacity) : null,
-          notes: String(form.get('notes') ?? '').trim() || null,
-        }),
-      );
-      return `${row.program.code} updated for ${selected.name}.`;
+      let enrolled = 0;
+      let dropped = 0;
+      if (addCourseIds.length) {
+        const result = await addYearClasses(selected.id, {
+          yearProgramId: row.id,
+          yearIntakeId: intake?.id ?? null,
+          termId,
+          courses: addCourseIds.map((courseId) => ({ courseId })),
+          notes,
+        });
+        store(result.year);
+        enrolled = result.enrolment?.enrolmentsCreated ?? 0;
+      }
+      for (const item of removes) {
+        const result = await removeYearClass(selected.id, item.id);
+        store(result.year);
+        dropped += result.dropped;
+      }
+      const parts = [
+        addCourseIds.length ? `${plural(addCourseIds.length, 'course')} assigned` : '',
+        removes.length ? `${plural(removes.length, 'course')} revoked` : '',
+      ].filter(Boolean);
+      return `${term?.semester ?? 'Semester'} for ${intake?.name ?? row.program.code}: ${parts.join(', ')}.${enrolled ? ` ${plural(enrolled, 'student enrolment')} added.` : ''}${dropped ? ` ${plural(dropped, 'enrolment')} dropped.` : ''}`;
     });
   }
 
-  async function saveClasses(event: FormEvent<HTMLFormElement>, row: YearProgramme) {
-    event.preventDefault();
+  /** Applies the intakes assigned to and revoked from a programme. */
+  async function saveIntakes(row: YearProgramme, adds: IntakePick[], removes: YearIntake[]) {
     if (!selected) return;
-    const form = new FormData(event.currentTarget);
-    const picks = Object.entries(coursePicks).map(([courseId, value]) => ({ courseId, yearOfStudy: value ? Number(value) : null }));
     await save(async () => {
-      const result = await addYearClasses(selected.id, {
-        yearProgramId: row.id,
-        termId: String(form.get('termId')),
-        courses: picks,
-        notes: String(form.get('notes') ?? '').trim() || null,
-      });
+      let dropped = 0;
+      if (adds.length) {
+        store(await addYearIntakes(selected.id, row.id, adds.map((pick) => ({ intakeId: pick.intakeId }))));
+      }
+      for (const intake of removes) {
+        const result = await removeYearIntake(selected.id, intake.id);
+        store(result.year);
+        dropped += result.dropped;
+      }
+      const parts = [adds.length ? `${plural(adds.length, 'intake')} added` : '', removes.length ? `${plural(removes.length, 'intake')} removed` : ''].filter(Boolean);
+      return `${row.program.code}: ${parts.join(', ')}.${adds.length ? ' Next, assign their courses in each semester.' : ''}${dropped ? ` ${plural(dropped, 'enrolment')} dropped.` : ''}`;
+    });
+  }
+
+  function removeProgramme(row: YearProgramme) {
+    if (!selected) return;
+    confirm({
+      title: `Remove ${row.program.code} from ${selected.name}?`,
+      body: (
+        <p>
+          {row.program.name}, its {plural(row.intakes.length, 'intake')} and their {plural(row.classes.length, 'course placement')} are taken out of{' '}
+          {selected.name}.{selected.startedAt ? ' Students still enrolled in those courses are marked as dropped.' : ''} The programme stays in the
+          catalogue and in other years.
+        </p>
+      ),
+      confirmLabel: 'Remove programme',
+      danger: true,
+      onConfirm: async () => {
+        const ok = await action.run(async () => {
+          const result = await removeYearProgramme(selected.id, row.id);
+          store(result.year);
+          action.setNotice(`${row.program.code} removed from ${selected.name}.${result.dropped ? ` ${plural(result.dropped, 'enrolment')} dropped.` : ''}`);
+        });
+        void programmeCatalogue.reload();
+        if (ok && assignmentId) router.push(yearPath);
+      },
+    });
+  }
+
+  function removeIntake(row: YearProgramme, intake: YearIntake) {
+    if (!selected) return;
+    confirm({
+      title: `Remove ${intake.name} from ${row.program.code}?`,
+      body: (
+        <p>
+          {intake.name} and its {plural(intake.courses, 'course')} are taken out of {selected.name}.
+          {selected.startedAt ? ' Its students still enrolled in those courses are marked as dropped.' : ''} The students themselves are not changed.
+        </p>
+      ),
+      confirmLabel: 'Remove intake',
+      danger: true,
+      onConfirm: async () => {
+        await action.run(async () => {
+          const result = await removeYearIntake(selected.id, intake.id);
+          store(result.year);
+          action.setNotice(`${intake.name} removed from ${row.program.code}.${result.dropped ? ` ${plural(result.dropped, 'enrolment')} dropped.` : ''}`);
+        });
+      },
+    });
+  }
+
+  function copyIntake(intake: YearIntake, fromIntakeId: string) {
+    if (!selected) return;
+    void action.run(async () => {
+      const result = await copyIntakeCourses(selected.id, intake.id, fromIntakeId);
       store(result.year);
-      const enrolled = result.enrolment ? ` ${plural(result.enrolment.enrolmentsCreated, 'student enrolment')} added straight away.` : '';
-      return `${plural(picks.length, 'class')} added to ${row.program.code}.${enrolled}`;
+      action.setNotice(result.copied ? `Copied ${plural(result.copied, 'course')} into ${intake.name}.` : `${intake.name} already has those courses.`);
+    });
+  }
+
+  function removeClass(row: YearProgramme, item: YearClass) {
+    if (!selected) return;
+    confirm({
+      title: `Remove ${item.course.code}?`,
+      body: (
+        <p>
+          {item.course.title} is no longer taken by {item.yearIntake?.name ?? row.program.code} in {item.term.semester} of {selected.name}.
+          {item.enrolled ? ` The ${plural(item.enrolled, 'student')} enrolled are marked as dropped.` : ''}
+        </p>
+      ),
+      confirmLabel: 'Remove course',
+      danger: true,
+      onConfirm: async () => {
+        await action.run(async () => {
+          const result = await removeYearClass(selected.id, item.id);
+          store(result.year);
+          action.setNotice(`${item.course.code} removed.${result.dropped ? ` ${plural(result.dropped, 'enrolment')} dropped.` : ''}`);
+        });
+      },
     });
   }
 
@@ -366,12 +592,12 @@ export function AcademicYearsWorkspace() {
     event.preventDefault();
     if (!selected) return;
     const form = new FormData(event.currentTarget);
-    const year = String(form.get('yearOfStudy') ?? '');
+    const year = form.has('yearOfStudy') ? String(form.get('yearOfStudy') ?? '') : null;
     await save(async () => {
       store(
         await updateYearClass(selected.id, item.id, {
           termId: String(form.get('termId')),
-          yearOfStudy: year ? Number(year) : null,
+          ...(year !== null ? { yearOfStudy: year ? Number(year) : null } : {}),
           notes: String(form.get('notes') ?? '').trim() || null,
         }),
       );
@@ -387,7 +613,7 @@ export function AcademicYearsWorkspace() {
         <p>
           {year.name} becomes the active academic year and its current term becomes the school&apos;s current period. Students in the{' '}
           {plural(year.summary.offered, 'offered programme')} (about {plural(year.summary.eligibleStudents ?? 0, 'student')}) are enrolled in
-          their programme&apos;s {plural(year.summary.classes, 'class')} now.
+          their intake&apos;s courses ({plural(year.summary.classes, 'course placement')}) now.
         </p>
       ),
       confirmLabel: resuming ? 'Resume year' : 'Start year now',
@@ -406,11 +632,37 @@ export function AcademicYearsWorkspace() {
 
   return (
     <div className="lp-page sa-page">
-      <h1>Academic Years</h1>
-      <LecturerHero
-        eyebrow="ACADEMIC YEARS · TERMS · CLASSES"
-        title="Plan the year, place the classes, and let it start on time."
-        copy="Create an academic year with its terms, choose the programmes offered, and add each programme's classes. On the start date the year activates and students are enrolled in their classes; when it ends, it closes and their courses are completed."
+      {assignmentId ? (
+        <div className="ay-detail-head">
+          <nav className="ay-crumbs" aria-label="Breadcrumb">
+            <Link href={basePath}>Academic years</Link>
+            <span aria-hidden="true">/</span>
+            <Link href={yearPath}>{selected?.name ?? 'Academic year'}</Link>
+            <span aria-hidden="true">/</span>
+            <span>{programmeRow?.program.code ?? 'Programme'}</span>
+          </nav>
+          <h1>{programmeRow ? `${programmeRow.program.code} · ${programmeRow.program.name}` : 'Programme'}</h1>
+          {selected && programmeRow && (
+            <p className="ay-detail-sub">
+              <YearPill state={selected.state} /> {selected.name} · {plural(selected.terms.length, 'semester')} ·{' '}
+              {plural(programmeRow.intakes.length, 'intake')} · {plural(programmeRow.classes.length, 'course placement')}
+            </p>
+          )}
+        </div>
+      ) : yearId ? (
+        <div className="ay-detail-head">
+          <Link href={basePath} className="ay-back">
+            ← All academic years
+          </Link>
+          <h1>{selected ? `Academic year ${selected.name}` : 'Academic year'}</h1>
+        </div>
+      ) : (
+        <>
+          <h1>Academic Years</h1>
+          <LecturerHero
+        eyebrow="ACADEMIC YEARS · PROGRAMMES · INTAKES · SEMESTERS"
+        title="Plan the year the way the school runs it."
+        copy="Create the academic year and its semesters, offer your programmes, add the intakes studying each programme, then place each intake's courses semester by semester. On the start date the year activates and every student is enrolled in their intake's courses; when it ends, it closes and their courses are completed."
         action={
           canManage && (
             <button className="lp-primary" onClick={() => open({ kind: 'year', year: null })}>
@@ -419,14 +671,16 @@ export function AcademicYearsWorkspace() {
           )
         }
       />
-      <LecturerStats
+          <LecturerStats
         items={[
           ['Academic years', all.length],
           ['Active year', running?.name ?? '—'],
-          ['Classes this year', running?.summary.classes ?? '—'],
+          ['Intakes this year', running?.summary.intakes ?? '—'],
           ['Students enrolled this year', running?.summary.enrolledStudents ?? '—'],
         ]}
       />
+        </>
+      )}
       {!canManage && (
         <LecturerNote title="View only">
           The Head of Programs creates and runs academic years. You can follow every year, its programmes and classes here.
@@ -436,7 +690,8 @@ export function AcademicYearsWorkspace() {
 
       {years.loading && !years.data ? (
         <LoadingState label="Loading academic years…" />
-      ) : !all.length ? (
+      ) : !yearId ? (
+        !all.length ? (
         <EmptyState
           title="No academic years yet"
           action={
@@ -447,46 +702,46 @@ export function AcademicYearsWorkspace() {
             )
           }
         >
-          {canManage ? 'Create the first academic year, then add its programmes and classes.' : 'The Head of Programs has not created an academic year yet.'}
+          {canManage ? "Create the first academic year, then add its programmes, their intakes and each intake's courses." : 'The Head of Programs has not created an academic year yet.'}
         </EmptyState>
-      ) : (
-        <div className="ay-layout">
-          <section className="lp-panel ay-list">
-            <div className="ll-tabs" role="tablist" aria-label="Filter academic years">
-              {FILTERS.map(([value, label]) => (
-                <button key={value} type="button" role="tab" aria-selected={filter === value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>
-                  {label}
-                </button>
-              ))}
+        ) : (
+          <section className="ay-overview">
+            <div className="ay-overview-head">
+              <h2>All academic years</h2>
+              <div className="ll-tabs" role="tablist" aria-label="Filter academic years">
+                {FILTERS.map(([value, label]) => (
+                  <button key={value} type="button" role="tab" aria-selected={filter === value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             {visible.length ? (
-              <ul>
+              <div className="ay-cards">
                 {visible.map((year) => (
-                  <li key={year.id}>
-                    <button type="button" className={`ay-year${selected?.id === year.id ? ' selected' : ''}`} onClick={() => setPicked(year.id)} aria-pressed={selected?.id === year.id}>
-                      <span className="ay-year-head">
-                        <strong>{year.name}</strong>
-                        <YearPill state={year.state} />
-                      </span>
-                      <small>
-                        {formatYearDate(year.startDate)} – {formatYearDate(year.endDate)}
-                      </small>
-                      <small>
-                        {plural(year.summary.offered, 'programme')} · {plural(year.summary.classes, 'class')}
-                        {year.summary.enrolledStudents ? ` · ${plural(year.summary.enrolledStudents, 'student')}` : ''}
-                      </small>
-                      {year.nextEvent?.type === 'AUTO_START' && <small className="ay-next">Starts automatically {formatYearDate(year.nextEvent.date)}</small>}
-                    </button>
-                  </li>
+                  <YearCard key={year.id} year={year} href={`${basePath}/${year.id}`} now={now} />
                 ))}
-              </ul>
+              </div>
             ) : (
               <p className="lp-muted">No {FILTERS.find(([value]) => value === filter)?.[1].toLowerCase()} academic years.</p>
             )}
           </section>
-
-          {selected && (
-            <section className="lp-panel">
+        )
+      ) : !selected ? (
+        <EmptyState
+          title="Academic year not found"
+          action={
+            <Link className="lp-outline" href={basePath}>
+              Back to academic years
+            </Link>
+          }
+        >
+          {years.error ? 'It could not be loaded.' : 'It may have been deleted.'}
+        </EmptyState>
+      ) : (
+            <section className="lp-panel ay-detail">
+              {!assignmentId && (
+              <>
               <div className="lp-panel-heading">
                 <div>
                   <h2>
@@ -577,8 +832,8 @@ export function AcademicYearsWorkspace() {
                             title: `Delete ${selected.name}?`,
                             body: (
                               <p>
-                                The academic year, its {plural(selected.summary.terms, 'term')}, {plural(selected.summary.programmes, 'programme assignment')} and{' '}
-                                {plural(selected.summary.classes, 'class')} are permanently deleted. Programmes and courses stay in their catalogues. This
+                                The academic year, its {plural(selected.summary.terms, 'semester')}, {plural(selected.summary.programmes, 'programme')},{' '}
+                                {plural(selected.summary.intakes, 'intake')} and {plural(selected.summary.classes, 'course placement')} are permanently deleted. Programmes and courses stay in their catalogues. This
                                 cannot be undone.
                               </p>
                             ),
@@ -588,7 +843,7 @@ export function AcademicYearsWorkspace() {
                               const ok = await action.run(() => deleteAcademicYear(selected.id), `${selected.name} deleted.`);
                               if (ok) {
                                 years.setData(all.filter((row) => row.id !== selected.id));
-                                setPicked(null);
+                                router.push(basePath);
                                 void programmeCatalogue.reload();
                               }
                             },
@@ -606,12 +861,12 @@ export function AcademicYearsWorkspace() {
               <YearTimeline year={selected} now={now} />
               {(selected.state === 'PLANNING' || selected.state === 'PAUSED') && <Readiness year={selected} />}
               {selected.state === 'CLOSED' && (
-                <p className="ay-closed-note">This year is closed. Its programmes, classes and enrolments are kept as a record and can no longer be changed.</p>
+                <p className="ay-closed-note">This year is closed. Its programmes, intakes, courses and enrolments are kept as a record and can no longer be changed.</p>
               )}
 
               <div className="ay-facts">
                 <div>
-                  <span>Terms</span>
+                  <span>Semesters</span>
                   <strong>{selected.summary.terms}</strong>
                 </div>
                 <div>
@@ -619,7 +874,11 @@ export function AcademicYearsWorkspace() {
                   <strong>{selected.summary.offered}</strong>
                 </div>
                 <div>
-                  <span>Classes</span>
+                  <span>Intakes</span>
+                  <strong>{selected.summary.intakes}</strong>
+                </div>
+                <div>
+                  <span>Courses placed</span>
                   <strong>{selected.summary.classes}</strong>
                 </div>
                 <div>
@@ -629,10 +888,10 @@ export function AcademicYearsWorkspace() {
               </div>
 
               <div className="ay-section-head">
-                <h3>Terms</h3>
+                <h3>Semesters</h3>
                 {editable && (
                   <button type="button" className="lp-outline" onClick={() => open({ kind: 'term', term: null })}>
-                    + Add term
+                    + Add semester
                   </button>
                 )}
               </div>
@@ -649,7 +908,7 @@ export function AcademicYearsWorkspace() {
                         <small>
                           {formatYearDate(term.startDate)} – {formatYearDate(term.endDate)}
                         </small>
-                        <small>{plural(classCount, 'class')}</small>
+                        <small>{plural(classCount, 'course placement')}</small>
                         {editable && (
                           <span className="ll-row-actions">
                             <button type="button" className="lp-link" onClick={() => open({ kind: 'term', term })}>
@@ -663,7 +922,7 @@ export function AcademicYearsWorkspace() {
                                   confirm({
                                     title: `Remove ${term.semester}?`,
                                     body: <p>{term.name} is removed from {selected.name}.</p>,
-                                    confirmLabel: 'Remove term',
+                                    confirmLabel: 'Remove semester',
                                     danger: true,
                                     onConfirm: async () => {
                                       await action.run(async () => store(await removeYearTerm(selected.id, term.id)), `${term.semester} removed.`);
@@ -681,22 +940,22 @@ export function AcademicYearsWorkspace() {
                   })}
                 </div>
               ) : (
-                <p className="lp-muted">No terms yet. Add a term before placing classes.</p>
+                <p className="lp-muted">No semesters yet. Add a semester before placing courses.</p>
               )}
 
               <div className="ay-section-head">
-                <h3>Programmes and classes</h3>
+                <h3>Programmes</h3>
                 {editable && (
                   <div className="ll-row-actions">
                     {all.length > 1 && (
                       <>
-                        <select aria-label="Copy programmes and classes from another year" value={copyFrom} onChange={(event) => setCopyFrom(event.target.value)}>
+                        <select aria-label="Copy programmes, intakes and courses from another year" value={copyFrom} onChange={(event) => setCopyFrom(event.target.value)}>
                           <option value="">Copy from another year…</option>
                           {all
                             .filter((year) => year.id !== selected.id)
                             .map((year) => (
                               <option key={year.id} value={year.id}>
-                                {year.name} ({plural(year.summary.programmes, 'programme')}, {plural(year.summary.classes, 'class')})
+                                {year.name} ({plural(year.summary.programmes, 'programme')}, {plural(year.summary.intakes, 'intake')})
                               </option>
                             ))}
                         </select>
@@ -709,9 +968,9 @@ export function AcademicYearsWorkspace() {
                               const result = await copyYearProgrammes(selected.id, copyFrom);
                               store(result.year);
                               action.setNotice(
-                                result.copied || result.classesCopied
-                                  ? `Copied ${plural(result.copied, 'programme')} and ${plural(result.classesCopied, 'class')} into ${selected.name}.`
-                                  : `Nothing to copy: ${selected.name} already has those programmes and classes.`,
+                                result.copied || result.intakesCopied || result.classesCopied
+                                  ? `Copied ${plural(result.copied, 'programme')}, ${plural(result.intakesCopied, 'intake')} and ${plural(result.classesCopied, 'course placement')} into ${selected.name}. Review each intake's courses for its new stage.`
+                                  : `Nothing to copy: ${selected.name} already has those programmes and intakes.`,
                               );
                             });
                             setCopyFrom('');
@@ -727,138 +986,153 @@ export function AcademicYearsWorkspace() {
                   </div>
                 )}
               </div>
+              </>
+              )}
 
-              {selected.programs.length ? (
-                selected.programs.map((row) => (
-                  <article key={row.id} className={`ay-programme${row.status === 'SUSPENDED' ? ' suspended' : ''}`}>
-                    <header>
-                      <div>
-                        <strong>
-                          {row.program.code} · {row.program.name}
-                        </strong>
-                        <small>
-                          {row.program.awardType}
-                          {row.intakeCapacity ? ` · intake capacity ${row.intakeCapacity}` : ''}
-                          {selected.startedAt
-                            ? ` · ${plural(row.enrolledStudents, 'student')} enrolled`
-                            : row.eligibleStudents !== null
-                              ? ` · ${plural(row.eligibleStudents, 'student')} to enrol`
-                              : ''}
-                          {row.notes ? ` · ${row.notes}` : ''}
-                        </small>
-                      </div>
-                      <div className="ll-row-actions">
-                        <StatusPill status={row.status === 'OFFERED' ? 'ACTIVE' : 'SUSPENDED'} label={row.status === 'OFFERED' ? 'Offered' : 'Suspended'} />
-                        {editable && (
-                          <>
-                            <button type="button" className="lp-outline" disabled={!selected.terms.length} onClick={() => open({ kind: 'classes', row })}>
-                              + Add classes
-                            </button>
-                            <button type="button" className="lp-link" onClick={() => open({ kind: 'programme', row })}>
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="lp-link ll-danger-link"
-                              onClick={() =>
-                                confirm({
-                                  title: `Remove ${row.program.code} from ${selected.name}?`,
-                                  body: (
-                                    <p>
-                                      {row.program.name} and its {plural(row.classes.length, 'class')} are taken out of {selected.name}.
-                                      {selected.startedAt ? ' Students still enrolled in those classes are marked as dropped.' : ''} The programme stays in the
-                                      catalogue and in other years.
-                                    </p>
-                                  ),
-                                  confirmLabel: 'Remove programme',
-                                  danger: true,
-                                  onConfirm: async () => {
-                                    await action.run(async () => {
-                                      const result = await removeYearProgramme(selected.id, row.id);
-                                      store(result.year);
-                                      action.setNotice(`${row.program.code} removed from ${selected.name}.${result.dropped ? ` ${plural(result.dropped, 'enrolment')} dropped.` : ''}`);
-                                    });
-                                    void programmeCatalogue.reload();
-                                  },
-                                })
-                              }
-                            >
-                              Remove
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </header>
-                    {row.classes.length ? (
-                      <LecturerTable headings={['Course', 'Term', 'Year of study', 'Lecturer', selected.startedAt ? 'Enrolled' : 'Credits', ...(editable ? ['Actions'] : [])]}>
-                        {row.classes.map((item) => (
-                          <tr key={item.id}>
-                            <td>
-                              <strong>{item.course.code}</strong>
-                              <small>{item.course.title}</small>
-                              {item.course.status !== 'ACTIVE' && <small className="ay-warn-text">Course is {item.course.status.toLowerCase()}: students will not be enrolled</small>}
-                            </td>
-                            <td>{item.term.semester}</td>
-                            <td>{item.yearOfStudy ? `Year ${item.yearOfStudy}` : 'All years'}</td>
-                            <td>{lecturerNames(item.course) ?? <span className="ay-warn-text">No lecturer yet</span>}</td>
-                            <td>{selected.startedAt ? item.enrolled : item.course.credits}</td>
-                            {editable && (
-                              <td>
-                                <div className="ll-row-actions">
-                                  <button type="button" className="lp-link" onClick={() => open({ kind: 'class', row, item })}>
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="lp-link ll-danger-link"
-                                    onClick={() =>
-                                      confirm({
-                                        title: `Remove ${item.course.code}?`,
-                                        body: (
-                                          <p>
-                                            {item.course.title} is no longer taught to {row.program.code} in {selected.name}.
-                                            {item.enrolled ? ` The ${plural(item.enrolled, 'student')} enrolled are marked as dropped.` : ''}
-                                          </p>
-                                        ),
-                                        confirmLabel: 'Remove class',
-                                        danger: true,
-                                        onConfirm: async () => {
-                                          await action.run(async () => {
-                                            const result = await removeYearClass(selected.id, item.id);
-                                            store(result.year);
-                                            action.setNotice(`${item.course.code} removed.${result.dropped ? ` ${plural(result.dropped, 'enrolment')} dropped.` : ''}`);
-                                          });
-                                        },
-                                      })
-                                    }
-                                  >
-                                    Remove
-                                  </button>
-                                </div>
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                      </LecturerTable>
-                    ) : (
-                      <p className="ay-empty-classes">No classes yet. {editable ? 'Add the courses this programme takes in each term.' : ''}</p>
-                    )}
-                  </article>
-                ))
+              {assignmentId && !programmeRow ? (
+                <EmptyState
+                  title="Programme not found in this year"
+                  action={
+                    <Link className="lp-outline" href={yearPath}>
+                      Back to {selected.name}
+                    </Link>
+                  }
+                >
+                  It may have been removed from {selected.name}.
+                </EmptyState>
+              ) : !assignmentId ? (
+                selected.programs.length ? (
+                  <ProgrammesTable year={selected} yearPath={yearPath} editable={editable} onRemove={removeProgramme} />
+                ) : (
+                  <EmptyState title="No programmes offered yet">
+                    Add the programmes the school offers in {selected.name}. Programmes and courses you create under Programmes appear here.
+                  </EmptyState>
+                )
               ) : (
-                <EmptyState title="No programmes assigned yet">Add the programmes the school offers in {selected.name}, then add their classes.</EmptyState>
+                [programmeRow!].map((row) => {
+                  const legacy = row.classes.filter((item) => !item.yearIntakeId);
+                  const unplaced = row.unplacedStudents.filter((group) => group.intake?.trim());
+                  return (
+                    <article key={row.id} className={`ay-programme${row.status === 'SUSPENDED' ? ' suspended' : ''}`}>
+                      <header>
+                        <div>
+                          <strong>
+                            {row.program.code} · {row.program.name}
+                          </strong>
+                          <small>
+                            {row.program.awardType}
+                            {row.program.duration ? ` · ${row.program.duration}` : ''}
+                            {` · ${plural(row.intakes.length, 'intake')}`}
+                            {row.intakeCapacity ? ` · capacity ${row.intakeCapacity}` : ''}
+                            {selected.startedAt
+                              ? ` · ${plural(row.enrolledStudents, 'student')} enrolled`
+                              : row.eligibleStudents !== null
+                                ? ` · ${plural(row.eligibleStudents, 'student')} to enrol`
+                                : ''}
+                            {row.notes ? ` · ${row.notes}` : ''}
+                          </small>
+                        </div>
+                        <div className="ll-row-actions">
+                          <StatusPill status={row.status === 'OFFERED' ? 'ACTIVE' : 'SUSPENDED'} label={row.status === 'OFFERED' ? 'Offered' : 'Suspended'} />
+                          {editable && (
+                            <>
+                              <button type="button" className="lp-primary" onClick={() => open({ kind: 'intakes', row })}>
+                                {row.intakes.length ? 'Manage intakes' : '+ Add intake'}
+                              </button>
+                              <DeleteButton label={`Remove ${row.program.code} from ${selected.name}`} onClick={() => removeProgramme(row)} />
+                            </>
+                          )}
+                        </div>
+                      </header>
+
+                      {editable && unplaced.length > 0 && row.intakes.length > 0 && (
+                        <p className="ay-unplaced">
+                          <span aria-hidden="true">!</span>
+                          {unplaced.map((group) => `${group.intake} (${plural(group.students, 'student')})`).join(', ')}{' '}
+                          {unplaced.length === 1 ? 'is' : 'are'} not in {selected.name} yet.{' '}
+                          <button type="button" className="lp-link" onClick={() => open({ kind: 'intakes', row })}>
+                            Add {unplaced.length === 1 ? 'it' : 'them'}
+                          </button>
+                        </p>
+                      )}
+
+                      {row.intakes.map((intake) => (
+                        <IntakeBoard
+                          key={intake.id}
+                          year={selected}
+                          row={row}
+                          intake={intake}
+                          editable={editable}
+                          onRemove={() => removeIntake(row, intake)}
+                          onCopyFrom={(fromIntakeId) => copyIntake(intake, fromIntakeId)}
+                          actions={{
+                            onAddCourses: (termId) => open({ kind: 'classes', row, intake, termId }),
+                            onEditClass: (item) => open({ kind: 'class', row, item }),
+                            onRemoveClass: (item) => removeClass(row, item),
+                          }}
+                        />
+                      ))}
+
+                      {!row.intakes.length && !legacy.length && (
+                        <div className="ay-intake-empty">
+                          <strong>No intakes yet</strong>
+                          <p>
+                            Add the intakes (e.g. January 2026 Intake) studying {row.program.code} in {selected.name}, then give each intake its courses
+                            semester by semester.
+                          </p>
+                          {editable && (
+                            <button type="button" className="lp-primary" onClick={() => open({ kind: 'intakes', row })}>
+                              + Add intake
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {legacy.length > 0 && (
+                        <div className="ay-legacy">
+                          <p className="ay-legacy-note">
+                            <strong>Courses for every {row.program.code} student</strong> (set up before intakes). They still enrol the whole programme; move
+                            them into an intake by adding the course there and removing it here.
+                          </p>
+                          <LecturerTable headings={['Course', 'Semester', 'Year of study', 'Lecturer', selected.startedAt ? 'Enrolled' : 'Credits', ...(editable ? ['Actions'] : [])]}>
+                            {legacy.map((item) => (
+                              <tr key={item.id}>
+                                <td>
+                                  <strong>{item.course.code}</strong>
+                                  <small>{item.course.title}</small>
+                                </td>
+                                <td>{item.term.semester}</td>
+                                <td>{item.yearOfStudy ? `Year ${item.yearOfStudy}` : 'All years'}</td>
+                                <td>{lecturerNames(item.course) ?? <span className="ay-warn-text">No lecturer yet</span>}</td>
+                                <td>{selected.startedAt ? item.enrolled : item.course.credits}</td>
+                                {editable && (
+                                  <td>
+                                    <div className="ll-row-actions">
+                                      <DeleteButton size="sm" label={`Remove ${item.course.code}`} onClick={() => removeClass(row, item)} />
+                                    </div>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </LecturerTable>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })
               )}
             </section>
-          )}
-        </div>
       )}
 
+      {!yearId && (
       <LecturerNote title="How academic years work">
-        Each year has its own terms, programmes and classes, so planning 2027/2028 never changes 2026/2027. On the start date the year activates by
-        itself, the current term becomes the school&apos;s current period, and every active student of an offered programme is enrolled in that
-        programme&apos;s classes (a class set to a year of study only takes students in that year). Students who join later are picked up
-        automatically. After the end date the year closes, its enrolments are completed, and students see it under their previous years.
+        Academic year → programmes → intakes → semesters → courses. Each year has its own semesters, programmes and intakes, so planning 2027/2028
+        never changes 2026/2027. An intake is a group of students who joined a programme together (it matches the intake on their student record),
+        and it takes its own courses each semester. On the start date the year activates by itself, the current semester becomes the school&apos;s
+        current period, and every active student is enrolled in their intake&apos;s courses. Students who join later are picked up automatically.
+        After the end date the year closes, its enrolments are completed, and students see it under their previous years.
       </LecturerNote>
+      )}
 
       {dialog?.kind === 'year' && (
         <YearDialog
@@ -901,53 +1175,26 @@ export function AcademicYearsWorkspace() {
         </LecturerDialog>
       )}
 
-      {dialog?.kind === 'programme' && selected && (
-        <LecturerDialog label={`Edit ${dialog.row.program.code}`} onClose={() => setDialog(null)}>
-          <h2>
-            {dialog.row.program.code} in {selected.name}
-          </h2>
-          <p className="lp-muted">{dialog.row.program.name}</p>
-          <Banner error={action.error} />
-          <form className="lp-form" onSubmit={(event) => void saveProgramme(event, dialog.row)}>
-            <div className="lp-form-grid">
-              <label>
-                Status
-                <select name="status" defaultValue={dialog.row.status}>
-                  <option value="OFFERED">Offered</option>
-                  <option value="SUSPENDED">Suspended (students are not enrolled)</option>
-                </select>
-              </label>
-              <label>
-                Intake capacity
-                <input name="intakeCapacity" type="number" min={1} max={100000} defaultValue={dialog.row.intakeCapacity ?? ''} placeholder="No limit set" />
-              </label>
-            </div>
-            <label>
-              Notes
-              <textarea name="notes" rows={3} maxLength={1000} defaultValue={dialog.row.notes ?? ''} placeholder="Mode of delivery, campus, conditions…" />
-            </label>
-            <div className="lp-actions">
-              <button className="lp-primary" type="submit">
-                Save
-              </button>
-              <button className="lp-outline" type="button" onClick={() => setDialog(null)}>
-                Cancel
-              </button>
-            </div>
-          </form>
-        </LecturerDialog>
+      {dialog?.kind === 'intakes' && selected && (
+        <IntakesDialog
+          year={selected}
+          row={dialog.row}
+          error={action.error}
+          onSave={(adds, removes) => saveIntakes(dialog.row, adds, removes)}
+          onClose={() => setDialog(null)}
+        />
       )}
 
       {dialog?.kind === 'classes' && selected && (
         <ClassesDialog
           year={selected}
           row={dialog.row}
+          intake={dialog.intake}
+          termId={dialog.termId}
           courses={courses}
           coursesLoading={courseCatalogue.loading && !courseCatalogue.data}
-          picks={coursePicks}
-          onPicks={setCoursePicks}
           error={action.error}
-          onSubmit={(event) => void saveClasses(event, dialog.row)}
+          onSave={(termId, addCourseIds, removes, notes) => saveClasses(dialog.row, dialog.intake, termId, addCourseIds, removes, notes)}
           onClose={() => setDialog(null)}
         />
       )}
@@ -955,14 +1202,14 @@ export function AcademicYearsWorkspace() {
       {dialog?.kind === 'class' && selected && (
         <LecturerDialog label={`Edit ${dialog.item.course.code}`} onClose={() => setDialog(null)}>
           <h2>
-            {dialog.item.course.code} for {dialog.row.program.code}
+            {dialog.item.course.code} · {dialog.item.yearIntake?.name ?? dialog.row.program.code}
           </h2>
           <p className="lp-muted">{dialog.item.course.title}</p>
           <Banner error={action.error} />
           <form className="lp-form" onSubmit={(event) => void saveClass(event, dialog.item)}>
             <div className="lp-form-grid">
               <label>
-                Term
+                Semester
                 <select name="termId" defaultValue={dialog.item.termId} disabled={dialog.item.enrolled > 0}>
                   {selected.terms.map((term) => (
                     <option key={term.id} value={term.id}>
@@ -972,19 +1219,21 @@ export function AcademicYearsWorkspace() {
                 </select>
                 {dialog.item.enrolled > 0 && <input type="hidden" name="termId" value={dialog.item.termId} />}
               </label>
-              <label>
-                Year of study
-                <select name="yearOfStudy" defaultValue={dialog.item.yearOfStudy ?? ''}>
-                  <option value="">All years</option>
-                  {YEARS_OF_STUDY.map((value) => (
-                    <option key={value} value={value}>
-                      Year {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {!dialog.item.yearIntakeId && (
+                <label>
+                  Year of study
+                  <select name="yearOfStudy" defaultValue={dialog.item.yearOfStudy ?? ''}>
+                    <option value="">All years</option>
+                    {YEARS_OF_STUDY.map((value) => (
+                      <option key={value} value={value}>
+                        Year {value}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
-            {dialog.item.enrolled > 0 && <p className="lp-muted">Students are already enrolled, so this class stays in {dialog.item.term.semester}.</p>}
+            {dialog.item.enrolled > 0 && <p className="lp-muted">Students are already enrolled, so this course stays in {dialog.item.term.semester}.</p>}
             <label>
               Notes
               <textarea name="notes" rows={2} maxLength={1000} defaultValue={dialog.item.notes ?? ''} placeholder="Optional" />
@@ -1002,13 +1251,13 @@ export function AcademicYearsWorkspace() {
       )}
 
       {dialog?.kind === 'term' && selected && (
-        <LecturerDialog label={dialog.term ? `Edit ${dialog.term.semester}` : 'Add a term'} onClose={() => setDialog(null)}>
-          <h2>{dialog.term ? `Edit ${dialog.term.semester}` : `Add a term to ${selected.name}`}</h2>
+        <LecturerDialog label={dialog.term ? `Edit ${dialog.term.semester}` : 'Add a semester'} onClose={() => setDialog(null)}>
+          <h2>{dialog.term ? `Edit ${dialog.term.semester}` : `Add a semester to ${selected.name}`}</h2>
           <Banner error={action.error} />
           <form className="lp-form" onSubmit={(event) => void saveTerm(event, dialog.term)}>
             <label>
               Name
-              <input name="label" required maxLength={40} defaultValue={dialog.term?.semester ?? `Term ${selected.terms.length + 1}`} placeholder="Semester 1" />
+              <input name="label" required maxLength={40} defaultValue={dialog.term?.semester ?? `Semester ${selected.terms.length + 1}`} placeholder="Semester 1" />
             </label>
             <div className="lp-form-grid">
               <label>
@@ -1021,11 +1270,11 @@ export function AcademicYearsWorkspace() {
               </label>
             </div>
             <p className="lp-muted">
-              Terms sit within {formatYearDate(selected.startDate)} – {formatYearDate(selected.endDate)} and cannot overlap.
+              Semesters sit within {formatYearDate(selected.startDate)} – {formatYearDate(selected.endDate)} and cannot overlap.
             </p>
             <div className="lp-actions">
               <button className="lp-primary" type="submit">
-                {dialog.term ? 'Save term' : 'Add term'}
+                {dialog.term ? 'Save semester' : 'Add semester'}
               </button>
               <button className="lp-outline" type="button" onClick={() => setDialog(null)}>
                 Cancel
@@ -1073,7 +1322,7 @@ function YearDialog({
           </label>
           {!year ? (
             <label>
-              Terms
+              Semesters
               <select name="terms" defaultValue="2">
                 <option value="1">One (full year)</option>
                 <option value="2">Two semesters</option>
@@ -1093,7 +1342,7 @@ function YearDialog({
             <input name="endDate" type="date" required defaultValue={year?.endDate.slice(0, 10) ?? suggestion.endDate} />
           </label>
         </div>
-        {!year && <p className="lp-muted">The terms split the year evenly; you can adjust their dates afterwards.</p>}
+        {!year && <p className="lp-muted">The semesters split the year evenly; you can adjust their dates afterwards.</p>}
         {started && <p className="lp-muted">The name and start date are fixed once a year has started.</p>}
         <label>
           Description
@@ -1108,130 +1357,13 @@ function YearDialog({
         {!year?.startedAt && (
           <label className="lp-check">
             <input type="checkbox" name="autoStart" defaultChecked={year?.autoStart ?? true} /> Start automatically on the start date (activate the year and enrol
-            students in their classes)
+            students in their intake&apos;s courses)
           </label>
         )}
         {year?.startedAt && <input type="hidden" name="autoStart" value={year.autoStart ? 'on' : ''} />}
         <div className="lp-actions">
           <button className="lp-primary" type="submit">
             {year ? 'Save changes' : 'Create academic year'}
-          </button>
-          <button className="lp-outline" type="button" onClick={onClose}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </LecturerDialog>
-  );
-}
-
-function ClassesDialog({
-  year,
-  row,
-  courses,
-  coursesLoading,
-  picks,
-  onPicks,
-  error,
-  onSubmit,
-  onClose,
-}: {
-  year: AcademicYear;
-  row: YearProgramme;
-  courses: CatalogueCourse[];
-  coursesLoading: boolean;
-  picks: Record<string, string>;
-  onPicks: (value: Record<string, string>) => void;
-  error: string;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onClose: () => void;
-}) {
-  const taken = new Set(row.classes.map((item) => item.courseId));
-  const available = courses.filter((course) => course.status === 'ACTIVE' && (!course.programId || course.programId === row.programId) && !taken.has(course.id));
-  const ownFirst = [...available].sort((a, b) => Number(Boolean(b.programId)) - Number(Boolean(a.programId)) || a.code.localeCompare(b.code));
-  const currentTerm = year.terms.find((term) => term.isCurrent) ?? year.terms[0];
-  const count = Object.keys(picks).length;
-
-  return (
-    <LecturerDialog label={`Add classes to ${row.program.code}`} onClose={onClose} wide>
-      <h2>
-        Add classes to {row.program.code} · {year.name}
-      </h2>
-      <p className="lp-muted">Choose the courses {row.program.name} students take, and the term they are taught in.</p>
-      <Banner error={error} />
-      <form className="lp-form" onSubmit={onSubmit}>
-        <label>
-          Term
-          <select name="termId" defaultValue={currentTerm?.id}>
-            {year.terms.map((term) => (
-              <option key={term.id} value={term.id}>
-                {term.semester} ({formatYearDate(term.startDate)} – {formatYearDate(term.endDate)})
-              </option>
-            ))}
-          </select>
-        </label>
-        <fieldset className="ay-fieldset">
-          <legend>Courses</legend>
-          {coursesLoading ? (
-            <LoadingState />
-          ) : ownFirst.length ? (
-            <div className="ay-picker">
-              {ownFirst.map((course) => {
-                const isPicked = course.id in picks;
-                const lecturers = lecturerNames(course);
-                return (
-                  <div className={`ay-pick${isPicked ? ' picked' : ''}`} key={course.id}>
-                    <label className="ay-pick-main">
-                      <input
-                        type="checkbox"
-                        checked={isPicked}
-                        onChange={(event) => {
-                          const next = { ...picks };
-                          if (event.target.checked) next[course.id] = '';
-                          else delete next[course.id];
-                          onPicks(next);
-                        }}
-                      />
-                      <span>
-                        <strong>
-                          {course.code} · {course.title}
-                        </strong>
-                        <small>
-                          {plural(course.credits, 'credit')} · {course.program ? course.program.code : 'shared course'} · {lecturers ?? 'no lecturer yet'}
-                        </small>
-                      </span>
-                    </label>
-                    {isPicked && (
-                      <label className="ay-inline-field">
-                        Year of study
-                        <select value={picks[course.id]} onChange={(event) => onPicks({ ...picks, [course.id]: event.target.value })}>
-                          <option value="">All years</option>
-                          {YEARS_OF_STUDY.map((value) => (
-                            <option key={value} value={value}>
-                              Year {value}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="lp-muted">
-              No more active courses for {row.program.code}. Add courses to the programme under Courses, then come back to place them here.
-            </p>
-          )}
-        </fieldset>
-        <label>
-          Notes
-          <input name="notes" maxLength={1000} placeholder="Optional, e.g. evening cohort" />
-        </label>
-        {year.state === 'ACTIVE' && row.status === 'OFFERED' && <p className="lp-muted">This year is running: the programme&apos;s students are enrolled in new classes straight away.</p>}
-        <div className="lp-actions">
-          <button className="lp-primary" type="submit" disabled={!count}>
-            Add {plural(count, 'class')}
           </button>
           <button className="lp-outline" type="button" onClick={onClose}>
             Cancel

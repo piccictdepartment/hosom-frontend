@@ -49,6 +49,8 @@ import {
   updateMaterial,
   uploadAssignmentAttachment,
   uploadMaterialFile,
+  uploadMaterialThumbnail,
+  fetchProtectedFile,
   type Assignment,
   type AttendanceSheet,
   type AttendanceStatus,
@@ -73,6 +75,9 @@ import {
   useLoader,
   useStoredValue,
 } from './shared';
+import { FileDrop } from '@/components/uploads/file-drop';
+import { MaterialPreview, MaterialThumb } from './material-thumb';
+import { createThumbnail, previewKind } from '@/lib/thumbnails';
 
 // ------------------------------------------------------
 // Shared lecturer state
@@ -480,6 +485,18 @@ const MATERIAL_TYPES = Object.entries(MATERIAL_TYPE_LABELS) as [MaterialType, st
 const isVideo = (type: MaterialType) => type === 'VIDEO_LECTURE' || type === 'RECORDED_CLASS';
 const isAudio = (type: MaterialType) => type === 'AUDIO_RESOURCE';
 
+/** Makes the student-facing preview (video frame / first PDF page) and stores it. False if none could be made. */
+async function attachPreview(materialId: string, file: Blob, name: string | null) {
+  const thumbnail = await createThumbnail(file, name);
+  if (!thumbnail) return false;
+  await uploadMaterialThumbnail(materialId, thumbnail.image, { ...thumbnail, name });
+  return true;
+}
+
+/** Stored videos and PDFs that were uploaded before previews existed (or whose preview failed). */
+const needsPreview = (row: Material) =>
+  !row.thumbnailKey && isStoredFile(row.url) && Boolean(previewKind({ name: row.fileName, type: row.mimeType }));
+
 export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
   const my = useMyCourses();
   const courseId = scope ?? my.courseId;
@@ -493,6 +510,7 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
   const [addingUnit, setAddingUnit] = useState(false);
   const [preview, setPreview] = useState<Material | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Material | null>(null);
+  const [previewing, setPreviewing] = useState('');
 
   const rows = (materials.data ?? []).slice().sort((a, b) => a.order - b.order);
   const unitList = (units.data ?? []).slice().sort((a, b) => a.order - b.order);
@@ -528,15 +546,49 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
       allowDownload: form.get('allowDownload') === 'on',
       approvedExternal: form.get('approvedExternal') === 'on',
     };
+    let previewNote = '';
     const ok = await action.run(async () => {
       const saved = editing.id ? await updateMaterial(editing.id, input) : await createCourseMaterial(courseId, input);
-      if (upload) await uploadMaterialFile(saved.id, upload);
+      // If the upload fails, a retry updates this resource instead of creating a second one.
+      if (!editing.id) setEditing((current) => (current ? { ...current, id: saved.id } : current));
+      if (upload) {
+        await uploadMaterialFile(saved.id, upload);
+        if (previewKind(upload)) {
+          // The preview is a nice-to-have: the resource is saved even if it cannot be made.
+          try {
+            previewNote = (await attachPreview(saved.id, upload, upload.name))
+              ? ' Students will see a preview of it.'
+              : ' A preview could not be made from this file in your browser.';
+          } catch {
+            previewNote = ' The preview could not be saved; use “Make preview” to try again.';
+          }
+        }
+      }
     }, editing.id ? 'Resource updated.' : 'Resource draft saved. Publish it when ready for students.');
+    if (ok && previewNote) action.setNotice((editing.id ? 'Resource updated.' : 'Resource draft saved. Publish it when ready for students.') + previewNote);
     if (ok) {
       setEditing(null);
       setUpload(null);
       void materials.reload();
     }
+  }
+
+  async function makePreview(row: Material) {
+    if (!row.url) return;
+    setPreviewing(row.id);
+    const ok = await action.run(async () => {
+      const objectUrl = await fetchProtectedFile(row.url!);
+      try {
+        const file = await (await fetch(objectUrl)).blob();
+        if (!(await attachPreview(row.id, file, row.fileName))) {
+          throw new Error('Your browser could not read a preview from this file (the format may not be supported).');
+        }
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }, `Preview added to “${row.title}”.`);
+    setPreviewing('');
+    if (ok) void materials.reload();
   }
 
   async function saveUnit(event: FormEvent<HTMLFormElement>) {
@@ -633,9 +685,13 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
               <div className="lm-list">
                 {visible.map((row) => (
                   <article className="lm-row" key={row.id}>
-                    <span className={`lm-icon ${isVideo(row.type) ? 'video' : isAudio(row.type) ? 'audio' : row.type === 'ONLINE_RESOURCE' ? 'link' : ''}`} aria-hidden="true">
-                      {isVideo(row.type) ? '▷' : isAudio(row.type) ? '♫' : row.type === 'LESSON' ? '▤' : '▧'}
-                    </span>
+                    {row.thumbnailKey || previewKind({ name: row.fileName, type: row.mimeType }) ? (
+                      <MaterialThumb material={row} onClick={() => setPreview(row)} />
+                    ) : (
+                      <span className={`lm-icon ${isVideo(row.type) ? 'video' : isAudio(row.type) ? 'audio' : row.type === 'ONLINE_RESOURCE' ? 'link' : ''}`} aria-hidden="true">
+                        {isVideo(row.type) ? '▷' : isAudio(row.type) ? '♫' : row.type === 'LESSON' ? '▤' : '▧'}
+                      </span>
+                    )}
                     <div className="lm-row-title">
                       <h3>{row.title}</h3>
                       {row.expiresAt && (
@@ -653,6 +709,11 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
                       <button type="button" onClick={() => setPreview(row)}>
                         Preview
                       </button>
+                      {needsPreview(row) && (
+                        <button type="button" disabled={action.busy} onClick={() => makePreview(row)} title="Make the thumbnail students see for this file">
+                          {previewing === row.id ? 'Making preview…' : 'Make preview'}
+                        </button>
+                      )}
                       <button type="button" onClick={() => { setEditing(row); setUpload(null); }}>
                         Edit
                       </button>
@@ -755,17 +816,15 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
                 placeholder="Explain the topic, key ideas and practical learning activities."
               />
             </label>
-            <div className="ll-upload">
-              <label>
-                {editing.fileName ? 'Replace the uploaded file' : 'Upload a file'}
-                <input
-                  type="file"
-                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.mp4,.mp3,.png,.jpg,.jpeg,.webp"
-                  onChange={(event) => setUpload(event.target.files?.[0] ?? null)}
-                />
-              </label>
-              <small>{upload?.name || editing.fileName || 'PDF, Word, PowerPoint, Excel, MP4 video or MP3 audio · up to the server limit'}</small>
-            </div>
+            <FileDrop
+              label="Upload a file"
+              hint="PDF, Word, PowerPoint, Excel, MP4 video or MP3 audio"
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.mp4,.mp3,.png,.jpg,.jpeg,.webp"
+              file={upload}
+              onFile={setUpload}
+              currentName={editing.fileName}
+              disabled={action.busy}
+            />
             <label>
               Or an HTTPS resource link
               <input
@@ -799,6 +858,7 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
         <LecturerDialog label={preview.title} onClose={() => setPreview(null)} wide>
           <span className="lp-kicker">{MATERIAL_TYPE_LABELS[preview.type]}</span>
           <h2>{preview.title}</h2>
+          <MaterialPreview key={preview.id} material={preview} />
           {preview.description && <p>{preview.description}</p>}
           {preview.body && <div className="ll-lesson-body">{preview.body}</div>}
           {preview.url && (
@@ -1498,6 +1558,8 @@ export function LiveLecturerAssignments({ scope }: CourseScope = {}) {
     const ok = await action.run(async () => {
       const saved =
         editor && editor !== 'new' ? await updateAssignment(editor.id, input) : await createCourseAssignment(courseId, input);
+      // If the upload fails, a retry updates this assignment instead of creating a second one.
+      if (editor === 'new') setEditor(saved);
       if (attachment) await uploadAssignmentAttachment(saved.id, attachment);
     }, publish ? 'Assignment published to enrolled students.' : 'Assignment saved as a draft.');
     if (ok) {
@@ -1738,13 +1800,15 @@ export function LiveLecturerAssignments({ scope }: CourseScope = {}) {
                 </select>
               </label>
             </div>
-            <div className="ll-upload">
-              <label>
-                {editing?.attachmentName ? 'Replace the assignment brief' : 'Attach a brief (optional)'}
-                <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt" onChange={(event) => setAttachment(event.target.files?.[0] ?? null)} />
-              </label>
-              <small>{attachment?.name || editing?.attachmentName || 'PDF, Word or PowerPoint'}</small>
-            </div>
+            <FileDrop
+              label="Attach a brief (optional)"
+              hint="PDF, Word or PowerPoint"
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt"
+              file={attachment}
+              onFile={setAttachment}
+              currentName={editing?.attachmentName}
+              disabled={action.busy}
+            />
             <label className="lp-check">
               <input type="checkbox" name="allowLate" defaultChecked={editing?.allowLate} /> Accept late submissions (flagged as late)
             </label>

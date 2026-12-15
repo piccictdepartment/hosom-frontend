@@ -18,6 +18,7 @@ import {
   startAttempt,
   submitAttempt,
   type AssessmentKind,
+  type AnswerInput,
   type AttemptQuestion,
   type AttemptView,
   type StudentAssessment,
@@ -285,6 +286,11 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
   const [answers, setAnswers] = useState<Record<string, string | null>>(() =>
     Object.fromEntries(view.questions.map((question) => [question.id, question.selectedChoiceId])),
   );
+  const [texts, setTexts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(view.questions.filter((question) => question.type === 'STRUCTURED').map((question) => [question.id, question.textAnswer ?? ''])),
+  );
+  const textsRef = useRef(texts);
+  const textTimers = useRef<Record<string, number>>({});
   const [index, setIndex] = useState(0);
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [saveState, setSaveState] = useState<SaveState>('idle');
@@ -301,7 +307,11 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
   const remaining = tick ? due - (tick + offset) : null;
   const total = view.questions.length;
   const question = view.questions[index]!;
-  const answered = view.questions.filter((item) => answers[item.id]).length;
+  const isAnswered = (item: AttemptQuestion) => (item.type === 'STRUCTURED' ? Boolean(texts[item.id]?.trim()) : Boolean(answers[item.id]));
+  const answered = view.questions.filter(isAnswered).length;
+  const sectionIndex = view.assessment.sections.findIndex((section) => section.id === question.sectionId);
+  const section = sectionIndex >= 0 ? view.assessment.sections[sectionIndex] : null;
+  const firstInSection = section && view.questions.findIndex((item) => item.sectionId === section.id) === index;
   const timed = Boolean(view.assessment.durationMinutes) || due - Date.parse(view.attempt.startedAt) < 6 * 3_600_000;
 
   const finish = useCallback(async () => {
@@ -309,8 +319,12 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
     doneRef.current = true;
     setSubmitting(true);
     try {
+      Object.values(textTimers.current).forEach((timer) => window.clearTimeout(timer));
       await queue.current.catch(() => undefined);
-      const payload = Object.entries(answersRef.current).map(([questionId, choiceId]) => ({ questionId, choiceId }));
+      const payload: AnswerInput[] = [
+        ...Object.entries(answersRef.current).map(([questionId, choiceId]) => ({ questionId, choiceId })),
+        ...Object.entries(textsRef.current).map(([questionId, text]) => ({ questionId, text })),
+      ];
       onFinished(await submitAttempt(attemptId, payload));
     } catch (err) {
       try {
@@ -359,6 +373,33 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
           }
           setSaveState('retry');
         });
+    },
+    [attemptId, onFinished],
+  );
+
+  /** Written answers save a moment after the student stops typing. */
+  const write = useCallback(
+    (questionId: string, text: string) => {
+      if (doneRef.current) return;
+      const next = { ...textsRef.current, [questionId]: text };
+      textsRef.current = next;
+      setTexts(next);
+      setSaveState('saving');
+      window.clearTimeout(textTimers.current[questionId]);
+      textTimers.current[questionId] = window.setTimeout(() => {
+        queue.current = queue.current
+          .catch(() => undefined)
+          .then(() => saveAttemptAnswers(attemptId, [{ questionId, text: textsRef.current[questionId] ?? '' }]))
+          .then(() => setSaveState('saved'))
+          .catch(async (err) => {
+            if (/time is up/i.test(errorMessage(err))) {
+              doneRef.current = true;
+              onFinished(await getAttempt(attemptId));
+              return;
+            }
+            setSaveState('retry');
+          });
+      }, 1200);
     },
     [attemptId, onFinished],
   );
@@ -419,6 +460,14 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
       <div className="aq-room-body">
         <main className="aq-room-question">
           {index === 0 && view.assessment.instructions && <p className="aq-instructions">{view.assessment.instructions}</p>}
+          {section && (
+            <div className="aq-room-section">
+              <strong>
+                Section {LETTERS[sectionIndex]}: {section.title}
+              </strong>
+              {firstInSection && section.instructions && <p>{section.instructions}</p>}
+            </div>
+          )}
           <div className="aq-q-label">
             <span>
               Question {index + 1} <small>of {total}</small>
@@ -426,6 +475,22 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
             <span>{marksLabel(question.marks)}</span>
           </div>
           <h2>{question.text}</h2>
+          {question.type === 'STRUCTURED' ? (
+            <div className="aq-written">
+              <textarea
+                key={question.id}
+                rows={12}
+                value={texts[question.id] ?? ''}
+                maxLength={20000}
+                aria-label={`Your answer to question ${index + 1}`}
+                placeholder="Type your answer here. It saves automatically as you write."
+                onChange={(event) => write(question.id, event.target.value)}
+              />
+              <small>
+                {(texts[question.id] ?? '').trim() ? `${(texts[question.id] ?? '').trim().split(/\s+/).length} words` : 'Not answered yet'} · Your lecturer marks this answer.
+              </small>
+            </div>
+          ) : (
           <div className="aq-options" role="radiogroup" aria-label={`Question ${index + 1} answers`}>
             {question.choices.map((choice, choiceIndex) => {
               const selected = answers[question.id] === choice.id;
@@ -443,6 +508,7 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
               );
             })}
           </div>
+          )}
           <div className="aq-room-nav">
             <button className="lp-outline" disabled={index === 0} onClick={() => setIndex(index - 1)}>
               ← Previous
@@ -470,7 +536,7 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
               </button>
             )}
           </div>
-          <p className="aq-keys">Tip: press A–{LETTERS[question.choices.length - 1]} to answer, ← → to move, F to flag.</p>
+          {question.type !== 'STRUCTURED' && <p className="aq-keys">Tip: press A–{LETTERS[question.choices.length - 1]} to answer, ← → to move, F to flag.</p>}
           {error && <Banner error={error} />}
         </main>
 
@@ -482,8 +548,8 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
             {view.questions.map((item, itemIndex) => (
               <button
                 key={item.id}
-                className={[answers[item.id] ? 'done' : '', flagged.has(item.id) ? 'flag' : '', itemIndex === index ? 'current' : ''].join(' ')}
-                aria-label={`Question ${itemIndex + 1}${answers[item.id] ? ', answered' : ''}${flagged.has(item.id) ? ', flagged' : ''}`}
+                className={[isAnswered(item) ? 'done' : '', flagged.has(item.id) ? 'flag' : '', itemIndex === index ? 'current' : ''].join(' ')}
+                aria-label={`Question ${itemIndex + 1}${isAnswered(item) ? ', answered' : ''}${flagged.has(item.id) ? ', flagged' : ''}`}
                 onClick={() => setIndex(itemIndex)}
               >
                 {itemIndex + 1}
@@ -537,7 +603,7 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
               className="lp-outline"
               onClick={() => {
                 setConfirming(false);
-                const firstOpen = view.questions.findIndex((item) => !answersRef.current[item.id] || flagged.has(item.id));
+                const firstOpen = view.questions.findIndex((item) => (!answersRef.current[item.id] && !textsRef.current[item.id]?.trim()) || flagged.has(item.id));
                 if (firstOpen >= 0) setIndex(firstOpen);
               }}
             >
@@ -562,6 +628,10 @@ type ReviewFilter = 'all' | Outcome;
 const OUTCOME_LABELS: Record<Outcome, string> = { right: 'Correct', wrong: 'Wrong', blank: 'Left blank' };
 
 function outcomeOf(question: AttemptQuestion): Outcome {
+  if (question.type === 'STRUCTURED') {
+    if (!question.textAnswer?.trim()) return 'blank';
+    return (question.marksAwarded ?? 0) >= question.marks / 2 ? 'right' : 'wrong';
+  }
   if (!question.selectedChoiceId) return 'blank';
   return question.isCorrect ? 'right' : 'wrong';
 }
@@ -775,7 +845,7 @@ export function LiveAttemptReview({ attemptId }: { attemptId: string }) {
                 <a
                   key={question.id}
                   href={`#q-${question.number}`}
-                  className={result ? outcomeOf(question) : question.selectedChoiceId ? 'answered' : 'blank'}
+                  className={result ? outcomeOf(question) : question.selectedChoiceId || question.textAnswer?.trim() ? 'answered' : 'blank'}
                   aria-label={`Question ${question.number}${result ? `, ${OUTCOME_LABELS[outcomeOf(question)].toLowerCase()}` : ''}`}
                 >
                   {question.number}
@@ -836,7 +906,7 @@ export function LiveAttemptReview({ attemptId }: { attemptId: string }) {
           {result && !revealed && (
             <p className="aq-callout">Your lecturer chose not to show the correct answers for this paper. You can still see which questions you got right.</p>
           )}
-          {!result && <p className="aq-callout">These are the answers you handed in. Marks and corrections appear here once they are released.</p>}
+          {!result && <p className="aq-callout">These are the answers you handed in. {view.resultsMessage ?? 'Marks and corrections appear here once they are released.'}</p>}
           {shown.length ? (
             <ol className="aq-rv-list">
               {shown.map((question) => (
@@ -881,29 +951,49 @@ function ReviewQuestion({ question, marked }: { question: AttemptQuestion; marke
       <header>
         <span className="aq-rv-num">{question.number}</span>
         {outcome && (
-          <span className={`aq-rv-badge ${outcome}`}>{outcome === 'right' ? '✓ Correct' : outcome === 'wrong' ? '✗ Wrong' : '— Left blank'}</span>
+          <span className={`aq-rv-badge ${outcome}`}>
+            {question.type === 'STRUCTURED' ? (outcome === 'blank' ? '— Left blank' : '✎ Written answer') : outcome === 'right' ? '✓ Correct' : outcome === 'wrong' ? '✗ Wrong' : '— Left blank'}
+          </span>
         )}
         <span className="aq-rv-marks">{marked ? `${question.marksAwarded ?? 0} of ${marksLabel(question.marks)}` : marksLabel(question.marks)}</span>
       </header>
       <p className="aq-rv-text">{question.text}</p>
-      <ul className="aq-rv-choices">
-        {question.choices.map((choice, index) => {
-          const mine = question.selectedChoiceId === choice.id;
-          const classes = [mine ? 'mine' : '', choice.isCorrect ? 'correct' : '', mine && outcome === 'wrong' ? 'wrong' : ''].filter(Boolean).join(' ');
-          return (
-            <li key={choice.id} className={classes}>
-              <b>{LETTERS[index]}</b>
-              <span>{choice.text}</span>
-              {mine && <em>{outcome === 'right' ? 'Your answer ✓' : outcome === 'wrong' ? 'Your answer ✗' : 'Your answer'}</em>}
-              {choice.isCorrect && !mine && <em>Correct answer</em>}
-            </li>
-          );
-        })}
-      </ul>
-      {outcome && outcome !== 'right' && correctIndex >= 0 && (
-        <p className="aq-rv-fix">
-          The right answer was <b>{LETTERS[correctIndex]}</b>: {question.choices[correctIndex]!.text}
-        </p>
+      {question.type === 'STRUCTURED' ? (
+        <>
+          <div className="aq-rv-written">
+            <b>Your answer</b>
+            {question.textAnswer?.trim() ? <p>{question.textAnswer}</p> : <p className="lp-muted">You did not answer this question.</p>}
+          </div>
+          {marked && question.feedback && (
+            <div className="aq-rv-feedback">
+              <b>Lecturer&apos;s comment</b>
+              <p>{question.feedback}</p>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+      <p className="aq-rv-text">{question.text}</p>
+          <ul className="aq-rv-choices">
+            {question.choices.map((choice, index) => {
+              const mine = question.selectedChoiceId === choice.id;
+              const classes = [mine ? 'mine' : '', choice.isCorrect ? 'correct' : '', mine && outcome === 'wrong' ? 'wrong' : ''].filter(Boolean).join(' ');
+              return (
+                <li key={choice.id} className={classes}>
+                  <b>{LETTERS[index]}</b>
+                  <span>{choice.text}</span>
+                  {mine && <em>{outcome === 'right' ? 'Your answer ✓' : outcome === 'wrong' ? 'Your answer ✗' : 'Your answer'}</em>}
+                  {choice.isCorrect && !mine && <em>Correct answer</em>}
+                </li>
+              );
+            })}
+          </ul>
+          {outcome && outcome !== 'right' && correctIndex >= 0 && (
+            <p className="aq-rv-fix">
+              The right answer was <b>{LETTERS[correctIndex]}</b>: {question.choices[correctIndex]!.text}
+            </p>
+          )}
+        </>
       )}
       {question.explanation && <p className="aq-explain">💡 {question.explanation}</p>}
     </li>

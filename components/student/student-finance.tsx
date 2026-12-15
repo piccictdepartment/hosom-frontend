@@ -5,6 +5,8 @@ import {
   listMyFeeAccounts,
   type StudentFeeAccountRecord,
 } from '@/lib/api';
+import { openResource } from '@/lib/learning-api';
+import { PayFeesDialog, payableOn } from './student-pay-fees';
 
 type FeesTab = 'statement' | 'payments';
 
@@ -39,9 +41,10 @@ const paymentMethodLabels: Record<
 };
 
 function paymentStatusLabel(status: string) {
-  if (status === 'CONFIRMED') return 'Confirmed';
+  if (status === 'CONFIRMED') return 'Approved';
   if (status === 'REVERSED') return 'Reversed';
-  return 'Pending';
+  if (status === 'REJECTED') return 'Not approved';
+  return 'Awaiting verification';
 }
 
 function csvCell(value: string | number) {
@@ -100,6 +103,7 @@ export function StudentFinance() {
   const [tab, setTab] = useState<FeesTab>('statement');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [payFor, setPayFor] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -150,11 +154,15 @@ export function StudentFinance() {
         )
         .sort(
           (left, right) =>
-            new Date(right.payment.paidAt).getTime() -
-            new Date(left.payment.paidAt).getTime(),
+            new Date(right.payment.createdAt ?? right.payment.paidAt).getTime() -
+            new Date(left.payment.createdAt ?? left.payment.paidAt).getTime(),
         ),
     [accounts],
   );
+
+  const pendingPayments = payments.filter(({ payment }) => payment.status === 'PENDING');
+  const pendingTotal = pendingPayments.reduce((sum, { payment }) => sum + Number(payment.amount), 0);
+  const canPay = accounts.some((account) => payableOn(account) > 0 && account.status !== 'CLOSED');
 
   const student = accounts[0]?.student;
   const studentName = student
@@ -176,12 +184,15 @@ export function StudentFinance() {
         <div>
           <span className="eyebrow">YOUR STUDENT FEE ACCOUNT</span>
           <p>
-            Review the fees assigned to you, payments recorded by Finance and
-            your current outstanding balance.
+            Review your fees and balance, and pay by bank, Airtel Money or TNM
+            Mpamba. Finance verifies each payment before your balance changes.
           </p>
         </div>
 
         <div className="sf-export" role="group" aria-label="Fee statement actions">
+          <button type="button" className="sf-pay-button" onClick={() => setPayFor('')} disabled={loading || !canPay}>
+            Pay fees
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -231,6 +242,28 @@ export function StudentFinance() {
             payment history will appear here once they are assigned.
           </p>
         </section>
+      )}
+
+      {pendingPayments.length > 0 && (
+        <div className="sf-pending-banner" role="status">
+          <span>
+            <strong>{pendingPayments.length} payment{pendingPayments.length === 1 ? '' : 's'} ({money(pendingTotal)})</strong> waiting for Finance to verify.
+            Your balance updates once approved.
+          </span>
+          <button type="button" className="sf-row-pay" onClick={() => setTab('payments')}>View</button>
+        </div>
+      )}
+
+      {payFor !== null && (
+        <PayFeesDialog
+          accounts={accounts}
+          initialAccountId={payFor || undefined}
+          studentNumber={studentNumber}
+          onClose={() => setPayFor(null)}
+          onSubmitted={async () => {
+            await loadData();
+          }}
+        />
       )}
 
       {accounts.length > 0 && (
@@ -303,12 +336,13 @@ export function StudentFinance() {
                       <th scope="col">Paid</th>
                       <th scope="col">Balance</th>
                       <th scope="col">Status</th>
+                      <th scope="col"><span className="sr-only">Pay</span></th>
                     </tr>
                   </thead>
                   <tbody>
                     {accounts.map((account) => (
                       <tr key={account.id}>
-                        <td>{account.feeStructure.name}</td>
+                        <td className="sf-wrap">{account.feeStructure.name}</td>
                         <td>{account.feeStructure.academicPeriod.name}</td>
                         <td>{date(account.feeStructure.dueDate)}</td>
                         <td>{money(account.amountDue)}</td>
@@ -323,6 +357,13 @@ export function StudentFinance() {
                             {account.status.charAt(0) +
                               account.status.slice(1).toLowerCase()}
                           </span>
+                        </td>
+                        <td>
+                          {payableOn(account) > 0 && account.status !== 'CLOSED' ? (
+                            <button type="button" className="sf-row-pay" onClick={() => setPayFor(account.id)}>Pay</button>
+                          ) : account.payments.some((payment) => payment.status === 'PENDING') ? (
+                            <span className="sf-verifying">Verifying</span>
+                          ) : null}
                         </td>
                       </tr>
                     ))}
@@ -351,10 +392,10 @@ export function StudentFinance() {
                       <tr>
                         <th scope="col">Date</th>
                         <th scope="col">Fee item</th>
-                        <th scope="col">Method</th>
-                        <th scope="col">Reference</th>
+                        <th scope="col">Method &amp; reference</th>
                         <th scope="col">Amount</th>
                         <th scope="col">Status</th>
+                        <th scope="col">Proof</th>
                         <th scope="col">Receipt</th>
                       </tr>
                     </thead>
@@ -362,21 +403,35 @@ export function StudentFinance() {
                       {payments.map(({ account, payment }) => (
                         <tr key={payment.id}>
                           <td>{date(payment.paidAt)}</td>
-                          <td>{account.feeStructure.name}</td>
-                          <td>{paymentMethodLabels[payment.method]}</td>
-                          <td>{payment.reference || 'Not provided'}</td>
+                          <td className="sf-wrap">{account.feeStructure.name}</td>
+                          <td>
+                            {paymentMethodLabels[payment.method]}
+                            <small className="sf-sub">{payment.reference || (payment.status === 'REJECTED' ? (payment.notes?.match(/Submitted reference: ([^\s·]+)/)?.[1] ?? 'No reference') : 'No reference')}</small>
+                          </td>
                           <td>{money(payment.amount)}</td>
                           <td>
                             <span
                               className={`sf-payment-status ${
-                                payment.status === 'CONFIRMED' ? 'confirmed' : ''
+                                payment.status === 'CONFIRMED' ? 'confirmed' : payment.status === 'PENDING' ? 'pending' : payment.status === 'REJECTED' ? 'rejected' : ''
                               }`}
                             >
                               {paymentStatusLabel(payment.status)}
                             </span>
+                            {payment.status === 'REJECTED' && payment.reviewNote && (
+                              <small className="sf-reject-reason">Reason: {payment.reviewNote}</small>
+                            )}
                           </td>
                           <td>
-                            {payment.receipt?.receiptNumber || 'Not issued'}
+                            {payment.proofUrl ? (
+                              <button type="button" className="sf-proof-link" onClick={() => void openResource(payment.proofUrl!, { fileName: payment.proofName })}>
+                                View
+                              </button>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="sf-receipt">
+                            {payment.receipt?.receiptNumber || (payment.status === 'PENDING' ? 'After approval' : 'Not issued')}
                           </td>
                         </tr>
                       ))}

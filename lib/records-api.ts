@@ -1,4 +1,5 @@
 import { API_BASE_URL, TOKEN_STORAGE_KEY, type BackendRole } from './api';
+import { uploadFetch } from './upload-tracker';
 
 export type RecordCategory =
   | 'BOARD_DECISIONS'
@@ -144,7 +145,7 @@ export async function createRecord(payload: CreateRecordPayload): Promise<Record
     formData.append('documents', file);
   }
 
-  const res = await fetch(`${API_BASE_URL}/api/records`, {
+  const res = await uploadFetch(`${API_BASE_URL}/api/records`, {
     method: 'POST',
     headers: {
       ...getAuthHeaders(),
@@ -177,7 +178,7 @@ export async function updateRecord(
     formData.append('documents', file);
   }
 
-  const res = await fetch(`${API_BASE_URL}/api/records/${id}`, {
+  const res = await uploadFetch(`${API_BASE_URL}/api/records/${id}`, {
     method: 'PATCH',
     headers: {
       ...getAuthHeaders(),

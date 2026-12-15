@@ -20,7 +20,9 @@ import {
   type ProgramRecord,
 } from '@/lib/api';
 import { courses as demoCourses, programmes as demoProgrammes, roles } from '@/lib/demo-data';
+import { ProgrammeWorkspace } from './programme-workspace';
 import '../system-admin/academic-definitions.css';
+import './programme-workspace.css';
 
 const DEMO_HOP_PROGRAMS_SEED: HopProgramRecord[] = demoProgrammes.map((p, index) => ({
   id: `demo-hop-prog-${index + 1}`,
@@ -170,8 +172,21 @@ export function HopProgrammesManager() {
   const [editing, setEditing] = useState<HopProgramRecord | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<HopProgramRecord | null>(null);
+  const [managing, setManaging] = useState<{ id: string; justCreated: boolean } | null>(null);
+  const [demoCourses, setDemoCourses] = useState<HopCourseRecord[]>(DEMO_HOP_COURSES_SEED);
   const [modalError, setModalError] = useState('');
   const [form, setForm] = useState<HopProgramFormState>(EMPTY_PROGRAM_FORM);
+  const managed = managing ? (items.find((item) => item.id === managing.id) ?? null) : null;
+
+  /** Keeps the course count of a programme in step after its courses change in the workspace. */
+  function coursesChanged(programId: string, courses: HopCourseRecord[]) {
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === programId ? { ...item, courses, _count: { courses: courses.length, intakePrograms: item._count?.intakePrograms ?? 0 } } : item,
+      ),
+    );
+    if (!isLive) setDemoCourses((prev) => [...prev.filter((course) => course.hopProgramId !== programId), ...courses]);
+  }
 
   useEffect(() => {
     if (authLoading) return;
@@ -179,7 +194,12 @@ export function HopProgrammesManager() {
     async function hydrate() {
       if (!isLive) {
         if (active) {
-          setItems(DEMO_HOP_PROGRAMS_SEED);
+          setItems(
+            DEMO_HOP_PROGRAMS_SEED.map((program) => {
+              const count = DEMO_HOP_COURSES_SEED.filter((course) => course.hopProgramId === program.id).length;
+              return { ...program, _count: { courses: count, intakePrograms: 0 } };
+            }),
+          );
           setLoading(false);
         }
         return;
@@ -307,6 +327,9 @@ export function HopProgrammesManager() {
           };
           setItems((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
           setNotice(`Added programme ${payload.code} (demo mode).`);
+          closeFormModal();
+          setManaging({ id: created.id, justCreated: true });
+          return;
         }
         closeFormModal();
         return;
@@ -324,6 +347,10 @@ export function HopProgrammesManager() {
         const created = await createHopProgram(payload);
         setItems((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
         setNotice(`Programme ${created.code} created.`);
+        closeFormModal();
+        // Straight on to the next step: the programme's courses.
+        setManaging({ id: created.id, justCreated: true });
+        return;
       }
       closeFormModal();
     } catch (err) {
@@ -363,8 +390,9 @@ export function HopProgrammesManager() {
           <p className="eyebrow">ACADEMIC OFFERINGS · {roles['head-of-programs'].label}</p>
           <h1>Programmes</h1>
           <p>
-            Create and manage programme offerings for admissions intakes and attach courses to each
-            programme. System Administrator definitions are available for reference only.
+            Create a programme, then click <strong>Manage</strong> to build its courses. Programmes and
+            their courses appear in Academic Years, where each intake gets its courses semester by
+            semester.
           </p>
         </div>
         <div className="ad-heading-actions">
@@ -473,7 +501,13 @@ export function HopProgrammesManager() {
                         <td>{program.awardType}</td>
                         <td>{program.duration || '—'}</td>
                         <td>
-                          {courseCount} {courseCount === 1 ? 'course' : 'courses'}
+                          <button
+                            type="button"
+                            className="pw-count-link"
+                            onClick={() => setManaging({ id: program.id, justCreated: false })}
+                          >
+                            {courseCount} {courseCount === 1 ? 'course' : 'courses'}
+                          </button>
                         </td>
                         <td>
                           <StatusBadge
@@ -483,6 +517,13 @@ export function HopProgrammesManager() {
                         </td>
                         <td>
                           <div className="ad-row-actions">
+                            <button
+                              type="button"
+                              className="mc-row-action pw-manage-btn"
+                              onClick={() => setManaging({ id: program.id, justCreated: false })}
+                            >
+                              Manage
+                            </button>
                             <button
                               type="button"
                               className="mc-row-action"
@@ -644,6 +685,19 @@ export function HopProgrammesManager() {
         </ModalDialog>
       )}
 
+      {managed && managing && !editing && (
+        <ProgrammeWorkspace
+          key={managed.id}
+          programme={managed}
+          isLive={isLive}
+          demoCourses={demoCourses}
+          justCreated={managing.justCreated}
+          onClose={() => setManaging(null)}
+          onEditProgramme={() => openEdit(managed)}
+          onCoursesChanged={(courses) => coursesChanged(managed.id, courses)}
+        />
+      )}
+
       {deleting && (
         <ModalDialog
           eyebrow="DELETE PROGRAMME"
@@ -753,6 +807,9 @@ export function HopCoursesManager() {
           setPrograms(programData);
           setReferenceCourses(refData);
           setError('');
+          // Links such as ?programme=<id> open the page on one programme's courses.
+          const wanted = new URLSearchParams(window.location.search).get('programme');
+          if (wanted && programData.some((program) => program.id === wanted)) setProgramFilter(wanted);
         }
       } catch (err) {
         if (active) setError(formatError(err));
@@ -788,7 +845,9 @@ export function HopCoursesManager() {
   function openCreate() {
     setModalError('');
     setEditing(null);
-    setForm(EMPTY_COURSE_FORM);
+    // Adding while one programme is shown links the new course to that programme.
+    const preset = programFilter !== 'ALL' && programFilter !== 'UNASSIGNED' ? programFilter : '';
+    setForm({ ...EMPTY_COURSE_FORM, hopProgramId: preset });
     setCreating(true);
   }
 
@@ -938,8 +997,8 @@ export function HopCoursesManager() {
           <p className="eyebrow">ACADEMIC OFFERINGS · {roles['head-of-programs'].label}</p>
           <h1>Courses</h1>
           <p>
-            Create courses and attach them to Head of Programs programmes. System Administrator
-            course definitions are available for reference only.
+            Create courses and attach them to a programme. Each course then becomes available in
+            Academic Years, where you place it in an intake&apos;s semester.
           </p>
         </div>
         <div className="ad-heading-actions">

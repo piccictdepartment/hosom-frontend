@@ -1,4 +1,5 @@
 import { API_BASE_URL, TOKEN_STORAGE_KEY, apiRequest, type BackendRole } from './api';
+import { uploadFetch } from './upload-tracker';
 
 export type RequisitionStatus =
   | 'DRAFT'
@@ -118,7 +119,7 @@ function authHeaders(): Record<string, string> {
 }
 
 async function multipartRequest<T>(path: string, formData: FormData): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await uploadFetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
     headers: authHeaders(),
     body: formData,

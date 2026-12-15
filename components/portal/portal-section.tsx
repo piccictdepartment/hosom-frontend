@@ -1,4 +1,7 @@
 
+import { GradingSettings } from '@/components/grading/grading-settings';
+import { LecturerGradebook } from '@/components/grading/gradebook';
+import { MyGrades } from '@/components/grading/my-grades';
 import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
 import type { RoleSlug } from '@/lib/demo-data';
@@ -66,6 +69,8 @@ import {
 } from '@/components/student/student-experience';
 
 import { DemoSwitch, EmptyState } from '@/components/learning/shared';
+import { TimetableBuilder } from '@/components/timetable/timetable-builder';
+import { MyTimetable } from '@/components/timetable/my-timetable';
 import { LiveAssessmentApprovals, LiveLecturerAssessments } from '@/components/assessments/staff-assessments';
 import { LiveStudentQuizzes } from '@/components/assessments/student-assessments';
 import {
@@ -147,6 +152,34 @@ export function PortalSection({
     );
   }
 
+  // Timetable: the Head of HOSOM builds and publishes it; students and lecturers see their own.
+  if (role === 'head-of-hosom' && section === 'Timetable') {
+    return (
+      <DemoSwitch
+        demo={
+          <EmptyState title="The timetable needs a signed-in account">
+            Sign in as the Head of HOSOM to build and publish class and exam timetables.
+          </EmptyState>
+        }
+        live={<TimetableBuilder />}
+      />
+    );
+  }
+  if ((role === 'student' || role === 'lecturer') && section === 'Timetable') {
+    return (
+      <DemoSwitch
+        demo={
+          role === 'student' ? (
+            <LearningContent role={role} section={section} />
+          ) : (
+            <EmptyState title="Your timetable needs a signed-in account">Sign in to see the classes you teach.</EmptyState>
+          )
+        }
+        live={<MyTimetable role={role} />}
+      />
+    );
+  }
+
   if (role === 'student' && section === 'Academic Years') {
     return (
       <DemoSwitch
@@ -169,7 +202,7 @@ export function PortalSection({
   }
 
   if (role === 'student' && section === 'Results') {
-    return <StudentResults />;
+    return <DemoSwitch demo={<StudentResults />} live={<MyGrades />} />;
   }
 
   // Lecturer workspace.
@@ -212,6 +245,14 @@ export function PortalSection({
 
   if (role === 'head-of-programs' && section === 'Exam Approval') {
     return <DemoSwitch demo={<WorkflowWorkspace role={role} section={section} />} live={<LiveAssessmentApprovals />} />;
+  }
+
+  if (role === 'lecturer' && section === 'Marks') {
+    return <DemoSwitch demo={<LecturerMarking section={section} />} live={<LecturerGradebook />} />;
+  }
+
+  if (role === 'head-of-programs' && section === 'Grading') {
+    return <GradingSettings />;
   }
 
   if (
@@ -302,7 +343,7 @@ export function PortalSection({
             Sign in as the Head of Programs to create academic years, place their classes and let them start on time.
           </EmptyState>
         }
-        live={<AcademicYearsWorkspace />}
+        live={<AcademicYearsWorkspace basePath={`/portal/${role}/academic-years`} />}
       />
     );
   }

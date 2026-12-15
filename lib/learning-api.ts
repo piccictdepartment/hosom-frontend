@@ -282,6 +282,10 @@ export interface Material {
   fileSize: number | null;
   allowDownload: boolean;
   approvedExternal: boolean;
+  /** Storage key of the preview image (video frame or first PDF page), if one was made. */
+  thumbnailKey?: string | null;
+  durationSeconds?: number | null;
+  pageCount?: number | null;
   publishedAt: string | null;
   expiresAt: string | null;
   createdAt?: string;
@@ -323,6 +327,43 @@ export async function uploadMaterialFile(materialId: string, file: File) {
   form.append('file', file);
   return (await apiRequest<Material>(`/api/materials/${id(materialId)}/file`, { method: 'POST', body: form })).data;
 }
+/**
+ * Stores the preview image for a material. Sent with a plain fetch (not the upload tray):
+ * it is a small, automatic follow-up to the file upload the user already watched.
+ */
+export async function uploadMaterialThumbnail(
+  materialId: string,
+  image: Blob,
+  meta: { durationSeconds?: number | null; pageCount?: number | null; name?: string | null } = {},
+) {
+  const form = new FormData();
+  const base = (meta.name || 'material').replace(/\.[^.]+$/, '');
+  form.append('file', image, `${base} (preview).jpg`);
+  if (meta.durationSeconds) form.append('durationSeconds', String(Math.round(meta.durationSeconds)));
+  if (meta.pageCount) form.append('pageCount', String(meta.pageCount));
+  const token = getStoredToken();
+  const response = await fetch(`${API_BASE_URL}/api/materials/${id(materialId)}/thumbnail`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  const json = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ApiClientError(
+      response.status,
+      json?.error?.code || 'THUMBNAIL_FAILED',
+      json?.error?.message || 'The preview could not be saved.',
+    );
+  }
+  return json?.data as Material;
+}
+
+/** Protected URL of a material's preview image; the key busts the browser cache when it changes. */
+export function materialThumbnailUrl(material: { id: string; thumbnailKey?: string | null }) {
+  if (!material.thumbnailKey) return null;
+  return `/api/materials/${id(material.id)}/thumbnail?v=${encodeURIComponent(material.thumbnailKey.split('/').pop() ?? '')}`;
+}
+
 export async function listCourseUnits(courseId: string) {
   return (await apiRequest<CourseUnit[]>(`/api/courses/${id(courseId)}/units`)).data;
 }
@@ -597,7 +638,8 @@ export interface WorkspaceMaterial extends Omit<Material, 'status' | 'courseId' 
 }
 
 export interface WorkspaceAssignment extends Omit<Assignment, 'courseId'> {
-  mySubmission: Omit<Submission, 'assignmentId' | 'studentId'> | null;
+  /** `resultFinal` is true once results are published; before that a lecturer's mark is provisional. */
+  mySubmission: (Omit<Submission, 'assignmentId' | 'studentId'> & { resultFinal?: boolean }) | null;
   isOpen: boolean;
   isOverdue: boolean;
 }

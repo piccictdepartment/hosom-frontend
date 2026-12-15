@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { classSessions, courses, portalHref, roles } from '@/lib/demo-data';
 import { useWorkflows } from '@/components/providers/workflow-provider';
 import { StudentModal } from './student-modal';
+import { useAuth } from '@/components/providers/auth-provider';
+import { useLoader } from '@/components/learning/shared';
+import { listMyFeeAccounts } from '@/lib/api';
 
 const href = (section: string) => portalHref('student', section);
 const money = (value: number) => `MWK ${value.toLocaleString('en-GB')}`;
@@ -36,7 +39,22 @@ export function StudentOverview() {
   const paid = state.payments
     .filter((payment) => payment.status === 'Confirmed')
     .reduce((sum, payment) => sum + payment.amount, 0);
-  const balance = Math.max(0, 125000 - paid);
+  const { demoMode } = useAuth();
+  // Live: the student's real fee accounts; demo: the sample figures.
+  const fees = useLoader(listMyFeeAccounts);
+  const liveBalance = fees.data?.reduce((sum, account) => sum + Number(account.balance), 0) ?? null;
+  const overdue = fees.data?.some((account) => account.status === 'OVERDUE' && Number(account.balance) > 0) ?? false;
+  const balance = demoMode ? Math.max(0, 125000 - paid) : liveBalance;
+  const balanceLabel =
+    balance === null
+      ? fees.error
+        ? 'Unavailable'
+        : 'Loading…'
+      : !demoMode && !fees.data?.length
+        ? 'No fees billed'
+        : balance === 0 && !demoMode
+          ? 'Fully paid'
+          : money(balance);
   const notices = state.notices.filter((notice) => ['All', 'Students'].includes(notice.audience));
   const activeNotice = notices.find((notice) => notice.id === activeNoticeId);
   const sessions = classSessions
@@ -45,7 +63,7 @@ export function StudentOverview() {
   const stats = [
     { label: 'Enrolled courses', value: courses.length, target: 'My Courses' },
     { label: 'Awaiting submission', value: pending.length, target: 'Assessments' },
-    { label: 'Fee balance', value: money(balance), target: 'Fees' },
+    { label: overdue ? 'Fee balance · overdue' : 'Fee balance', value: balanceLabel, target: 'Fees' },
   ];
 
   return (

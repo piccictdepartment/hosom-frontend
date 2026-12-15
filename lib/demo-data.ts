@@ -11,24 +11,24 @@ export const roles = {
     { label: 'WORKSPACE', items: ['Overview'] },
     { label: 'LEARNING', items: ['My Courses', 'Learning Space', 'Assessments', 'Quizzes & Exams', 'Timetable', 'Library'] },
     { label: 'ACADEMIC RECORDS', items: ['Academic Years', 'Results', 'Transcript'] },
-    { label: 'STUDENT SERVICES', items: ['Fees', 'Announcements', 'Events', 'Notifications'] },
+    { label: 'STUDENT SERVICES', items: ['Fees', 'Announcements', 'Events'] },
   ] },
   lecturer: { label: 'Lecturer', person: 'Dr. Daniel Phiri', id: 'HOSOM/LEC/001', subtitle: 'Teaching workspace', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'My Courses', 'My Lecturer Profile'] },
-    { label: 'TEACHING', items: ['Materials', 'Live Classes', 'Enrolled Students'] },
+    { label: 'TEACHING', items: ['Timetable', 'Materials', 'Live Classes', 'Enrolled Students'] },
     { label: 'ASSESSMENT', items: ['Assignments', 'Quizzes & Exams', 'Submissions', 'Marks'] },
-    { label: 'COMMUNICATION', items: ['Announcements', 'Events', 'Notifications'] },
+    { label: 'COMMUNICATION', items: ['Announcements', 'Events'] },
   ] },
   secretariat: { label: 'Secretariat', person: 'Mary Tembo', id: 'HOSOM/SEC/001', subtitle: 'Student administration', groups: [
     { label: 'WORKSPACE', items: ['Dashboard'] },
     { label: 'STUDENT ADMINISTRATION', items: ['Applications', 'Admissions', 'Manage Students', 'Enrolment', 'Results Publication'] },
     { label: 'RECORDS & REPORTS', items: ['Documents', 'Reports', 'Requisition'] },
-    { label: 'COMMUNICATION', items: ['Events', 'Announcements', 'Notifications', 'Mailer'] },
+    { label: 'COMMUNICATION', items: ['Events', 'Announcements', 'Mailer'] },
   ] },
   finance: { label: 'Finance', person: 'Peter Mwale', id: 'HOSOM/FIN/001', subtitle: 'Financial operations', groups: [
     { label: 'WORKSPACE', items: ['Dashboard', 'Mailer'] },
     { label: 'FINANCIAL OPERATIONS', items: ['Fee Accounts', 'Requisition', 'Receipts', 'Payments', 'Balances'] },
-    { label: 'INSIGHTS', items: ['Reports', 'Documents', 'Announcements', 'Events', 'Notifications'] },
+    { label: 'INSIGHTS', items: ['Reports', 'Documents', 'Announcements', 'Events'] },
   ] },
   administration: { label: 'Administration', person: 'Administration Team', id: 'HOSOM/ADM/001', subtitle: 'Institutional operations', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
@@ -37,13 +37,13 @@ export const roles = {
   ] },
   'head-of-programs': { label: 'Head of Programs', person: 'Ruth Mbewe', id: 'HOSOM/HOP/001', subtitle: 'Academic management', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
-    { label: 'ACADEMIC SETUP', items: ['Academic Years', 'Intake Management', 'Programmes', 'Courses', 'Lecturers', 'Enrolment Monitoring', 'Assessment Monitoring', 'Academic Progress'] },
+    { label: 'ACADEMIC SETUP', items: ['Academic Years', 'Intake Management', 'Programmes', 'Courses', 'Lecturers', 'Enrolment Monitoring', 'Assessment Monitoring', 'Grading', 'Academic Progress'] },
     { label: 'APPROVALS', items: ['Admission Approvals', 'Approvals', 'Exam Approval', 'Results Approval'] },
     { label: 'INSIGHTS & COMMUNICATION', items: ['Reports', 'Operations', 'Events', 'Announcements'] },
   ] },
   'head-of-hosom': { label: 'Head of HOSOM', person: 'Head of HOSOM', id: 'HOSOM/HEAD/001', subtitle: 'School leadership', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },
-    { label: 'ACADEMICS', items: ['Academic Years'] },
+    { label: 'ACADEMICS', items: ['Academic Years', 'Timetable'] },
     { label: 'LEADERSHIP', items: ['Approvals', 'Reports', 'Operations', 'Events', 'Announcements'] },
   ] },
   director: { label: 'Director / Chancellor', person: 'Samuel Phiri', id: 'HOSOM/DIR/001', subtitle: 'Executive oversight', groups: [

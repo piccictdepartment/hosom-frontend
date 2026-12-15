@@ -203,7 +203,7 @@
 }
 
 .sf-panel th {
-  padding: 16px 24px;
+  padding: 14px 14px;
   background: #f8fafc;
   color: #64748b;
   text-align: left;
@@ -212,7 +212,7 @@
 }
 
 .sf-panel td {
-  padding: 20px 24px;
+  padding: 16px 14px;
   border-top: 1px solid #f1f5f9;
   color: #334155;
   font-size: 13px;

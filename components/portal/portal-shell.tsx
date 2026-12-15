@@ -7,7 +7,7 @@ import { Brand } from '@/components/site/brand';
 import { useAuth } from '@/components/providers/auth-provider';
 import { roleEnumToSlug } from '@/lib/api';
 import { portalHref, roles, type RoleSlug } from '@/lib/demo-data';
-import { NotificationBell } from '@/components/portal/notifications-workspace';
+import { NotificationCenter } from '@/components/portal/notification-center';
 
 export function PortalShell({ role, children }: { role: RoleSlug; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -140,7 +140,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
           </div>
           <div className="topbar-right">
             <span className="demo-tag">{user ? 'LIVE API' : 'DEMO VIEW'}</span>
-            <NotificationBell />
+            <NotificationCenter role={role} />
             <div className="topbar-user">
               <strong>{displayName}</strong>
               <small>{displayIdentifier}</small>

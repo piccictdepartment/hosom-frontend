@@ -14,6 +14,7 @@ import {
   isStoredFile,
   joinLiveClass,
   listMyCourses,
+  openResource,
   relativeTime,
   setMaterialCompleted,
   submitAssignment,
@@ -35,6 +36,9 @@ import {
   useNow,
   useStoredValue,
 } from './shared';
+import { FileDrop } from '@/components/uploads/file-drop';
+import { MaterialPreview, MaterialThumb } from './material-thumb';
+import { formatDuration } from '@/lib/thumbnails';
 
 const COURSE_KEY = 'hosom:student-course';
 
@@ -320,16 +324,6 @@ export function LiveStudentLearningSpace() {
   );
 }
 
-function MaterialIcon({ type }: { type: WorkspaceMaterial['type'] }) {
-  const icon =
-    type === 'VIDEO_LECTURE' || type === 'RECORDED_CLASS' ? '▷' : type === 'AUDIO_RESOURCE' ? '♫' : type === 'ONLINE_RESOURCE' ? '↗' : type === 'LESSON' ? '▤' : '▧';
-  return (
-    <span className="ll-material-icon" aria-hidden="true">
-      {icon}
-    </span>
-  );
-}
-
 function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () => Promise<void> }) {
   const [open, setOpen] = useState<WorkspaceMaterial | null>(null);
   const [pending, setPending] = useState('');
@@ -377,11 +371,13 @@ function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
             <ul>
               {section.materials.map((material) => (
                 <li key={material.id} className={material.completedAt ? 'done' : ''}>
-                  <MaterialIcon type={material.type} />
+                  <MaterialThumb material={material} done={Boolean(material.completedAt)} onClick={() => setOpen(material)} />
                   <button type="button" className="ll-material-title" onClick={() => setOpen(material)}>
                     <strong>{material.title}</strong>
                     <small>
                       {MATERIAL_TYPE_LABELS[material.type]}
+                      {material.durationSeconds ? ` · ${formatDuration(material.durationSeconds)}` : ''}
+                      {material.pageCount ? ` · ${material.pageCount} ${material.pageCount === 1 ? 'page' : 'pages'}` : ''}
                       {material.expiresAt ? ` · available until ${formatDate(material.expiresAt)}` : ''}
                     </small>
                   </button>
@@ -402,6 +398,19 @@ function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
           </button>
           <span className="ll-kicker">{MATERIAL_TYPE_LABELS[open.type]}</span>
           <h2>{open.title}</h2>
+          <MaterialPreview
+            key={open.id}
+            material={open}
+            onOpen={
+              open.url
+                ? () => {
+                    openResource(open.url!, { fileName: open.fileName }).catch((err) =>
+                      setError(err instanceof Error ? err.message : 'This file could not be opened.'),
+                    );
+                  }
+                : undefined
+            }
+          />
           {open.description && <p>{open.description}</p>}
           {open.body && <div className="ll-lesson-body">{open.body}</div>}
           <div className="ll-modal-actions">
@@ -627,6 +636,7 @@ function submissionState(row: WorkspaceAssignment) {
   const sub = row.mySubmission;
   if (sub && sub.status !== 'DRAFT') {
     if (sub.status === 'PUBLISHED') return { key: 'graded', label: 'Graded', tone: 'PUBLISHED' };
+    if (sub.mark !== null && sub.status !== 'CHANGES_REQUESTED') return { key: 'graded', label: 'Marked', tone: 'MARKED' };
     if (sub.status === 'CHANGES_REQUESTED') return { key: 'submitted', label: 'Changes requested', tone: 'CHANGES_REQUESTED' };
     return { key: 'submitted', label: SUBMISSION_STATUS_LABELS[sub.status] === 'Awaiting marking' ? 'Submitted' : 'Being marked', tone: 'SUBMITTED' };
   }
@@ -635,8 +645,41 @@ function submissionState(row: WorkspaceAssignment) {
   return { key: 'todo', label: sub ? 'Draft saved' : 'To do', tone: 'DRAFT' };
 }
 
+type MySubmission = NonNullable<WorkspaceAssignment['mySubmission']>;
+
+/** The lecturer's mark, if the student may see it (the API hides it until marked, and again if marking is sent back). */
+function visibleResult(sub: WorkspaceAssignment['mySubmission']) {
+  if (!sub || sub.mark === null || sub.status === 'CHANGES_REQUESTED') return null;
+  return { mark: sub.mark, feedback: sub.feedback?.trim() || null, final: sub.status === 'PUBLISHED' || !!sub.resultFinal, sub };
+}
+
+function scoreTone(percent: number) {
+  if (percent >= 70) return 'high';
+  if (percent >= 50) return 'mid';
+  return 'low';
+}
+
+function percentOf(mark: number, total: number) {
+  return total > 0 ? Math.round((mark / total) * 100) : 0;
+}
+
+function ResultTag({ final }: { final: boolean }) {
+  return (
+    <span className={`ll-score-tag ${final ? 'final' : 'provisional'}`} title={final ? 'Results have been published.' : 'Your lecturer has marked this. It may still change during moderation.'}>
+      {final ? 'Final' : 'Provisional'}
+    </span>
+  );
+}
+
+function markedBy(sub: MySubmission) {
+  const who = sub.gradedBy ? fullName(sub.gradedBy) : 'Your lecturer';
+  return sub.gradedAt ? `${who} · ${formatDateTime(sub.gradedAt)}` : who;
+}
+
 function AssignmentCard({ row, courseLabel, onOpen }: { row: WorkspaceAssignment; courseLabel: string; onOpen: () => void }) {
   const state = submissionState(row);
+  const result = visibleResult(row.mySubmission);
+  const percent = result ? percentOf(result.mark, row.totalMarks) : 0;
   return (
     <article className="student-assessment-card">
       <div className="student-assessment-card-top">
@@ -647,15 +690,65 @@ function AssignmentCard({ row, courseLabel, onOpen }: { row: WorkspaceAssignment
       <p>
         Due {formatDateTime(row.deadline)} · {row.totalMarks} marks
       </p>
-      {row.mySubmission?.status === 'PUBLISHED' && row.mySubmission.mark !== null && (
-        <p className="ll-grade">
-          {row.mySubmission.mark} / {row.totalMarks}
-        </p>
+      {result && (
+        <div className={`ll-card-score ${scoreTone(percent)}`}>
+          <div className="ll-card-score-row">
+            <strong>
+              {result.mark}
+              <small> / {row.totalMarks}</small>
+            </strong>
+            <span className="ll-card-score-pct">{percent}%</span>
+            <ResultTag final={result.final} />
+          </div>
+          <div className="ll-score-bar" aria-hidden>
+            <span style={{ width: `${Math.min(percent, 100)}%` }} />
+          </div>
+          {result.feedback ? (
+            <blockquote className="ll-card-comment">
+              <p>“{result.feedback}”</p>
+              <cite>— {row.mySubmission?.gradedBy ? fullName(row.mySubmission.gradedBy) : 'Your lecturer'}</cite>
+            </blockquote>
+          ) : (
+            <p className="ll-card-comment-empty">No comments from your lecturer.</p>
+          )}
+        </div>
       )}
       <button className="student-assessment-action" onClick={onOpen}>
-        {state.key === 'todo' ? 'Open & submit' : 'View'} →
+        {state.key === 'todo' ? 'Open & submit' : result ? 'View score & comments' : 'View details'} →
       </button>
     </article>
+  );
+}
+
+function ResultPanel({ sub, totalMarks }: { sub: MySubmission; totalMarks: number }) {
+  const result = visibleResult(sub);
+  if (!result) return null;
+  const percent = percentOf(result.mark, totalMarks);
+  return (
+    <section className={`ll-result-panel ${scoreTone(percent)}`} aria-label="Your result">
+      <div className="ll-result-score">
+        <div className="ll-result-ring" style={{ ['--pct' as string]: `${Math.min(percent, 100)}` }}>
+          <span>{percent}%</span>
+        </div>
+        <div>
+          <span className="ll-result-label">Your score</span>
+          <strong>
+            {result.mark} <small>/ {totalMarks} marks</small>
+          </strong>
+          <div className="ll-result-meta">
+            <ResultTag final={result.final} />
+            <span>Marked by {markedBy(sub)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="ll-result-comments">
+        <h3>Lecturer’s comments</h3>
+        {result.feedback ? <p>{result.feedback}</p> : <p className="ll-muted">Your lecturer didn’t leave written comments.</p>}
+      </div>
+      {!result.final && (
+        <p className="ll-result-note">This score is provisional until results are published. It can still change during moderation.</p>
+      )}
+    </section>
   );
 }
 
@@ -717,6 +810,7 @@ function AssignmentDialog({
         <span className="student-assessment-detail-badge">Assignment</span>
         <h2>{assignment.title}</h2>
         <p className="student-assessment-detail-course">{courseLabel}</p>
+        {sub && <ResultPanel sub={sub} totalMarks={assignment.totalMarks} />}
         <section className="student-assessment-instructions">
           <h3>Instructions</h3>
           <div className="ll-lesson-body">{assignment.instructions}</div>
@@ -756,15 +850,12 @@ function AssignmentDialog({
                 {sub.attachmentName ?? 'Submitted file'} ↗
               </ResourceButton>
             )}
-            {sub.status === 'PUBLISHED' ? (
-              <div className="ll-result">
-                <strong>
-                  {sub.mark} / {assignment.totalMarks}
-                </strong>
-                <p>{sub.feedback || 'No written feedback.'}</p>
-              </div>
-            ) : (
-              <p className="ll-muted">Marks and feedback appear here once results are published.</p>
+            {!visibleResult(sub) && (
+              <p className="ll-muted">
+                {sub.status === 'CHANGES_REQUESTED'
+                  ? 'Your marking is being reviewed again. Your score and comments will show here once it is re-marked.'
+                  : 'Your score and your lecturer’s comments will show here once your work is marked.'}
+              </p>
             )}
           </div>
         )}
@@ -781,11 +872,14 @@ function AssignmentDialog({
               </label>
             )}
             {allowsFile && (
-              <label className="student-feature-attachment">
-                {needsFile ? 'Upload your assignment' : 'Attach a file (optional)'}
-                <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.png" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-                <small>{file?.name || sub?.attachmentName || 'PDF, Word, PowerPoint or images.'}</small>
-              </label>
+              <FileDrop
+                label={needsFile ? 'Upload your assignment' : 'Attach a file (optional)'}
+                hint="PDF, Word, PowerPoint or images"
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.png"
+                file={file}
+                onFile={setFile}
+                currentName={sub?.attachmentName}
+              />
             )}
             <label className="student-feature-check">
               <input type="checkbox" required checked={ack} onChange={(event) => setAck(event.target.checked)} /> I confirm that this is my own work.

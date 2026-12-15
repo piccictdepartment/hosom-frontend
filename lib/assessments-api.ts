@@ -56,11 +56,23 @@ export interface ChoiceInput {
   isCorrect: boolean;
 }
 
+export type QuestionType = 'MCQ' | 'STRUCTURED';
+export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = { MCQ: 'Multiple choice', STRUCTURED: 'Structured (written)' };
+
 export interface QuestionInput {
+  type: QuestionType;
+  /** Index into `sections`, when the paper has sections. */
+  section?: number | null;
   text: string;
   marks: number;
   explanation?: string | null;
+  answerGuide?: string | null;
   choices: ChoiceInput[];
+}
+
+export interface SectionInput {
+  title: string;
+  instructions?: string | null;
 }
 
 export interface AssessmentInput {
@@ -77,6 +89,7 @@ export interface AssessmentInput {
   shuffleChoices: boolean;
   resultsRelease: ResultsRelease;
   showAnswers: boolean;
+  sections: SectionInput[];
   questions: QuestionInput[];
 }
 
@@ -84,6 +97,8 @@ export interface AssessmentStats {
   eligibleStudents: number;
   studentsSubmitted: number;
   submittedAttempts: number;
+  /** Handed-in scripts whose written answers still need marks. */
+  toMark?: number;
   averagePercent: number | null;
   passRate: number | null;
 }
@@ -124,13 +139,24 @@ export interface Assessment {
 export interface StaffQuestion {
   id: string;
   order: number;
+  type: QuestionType;
+  sectionId: string | null;
   text: string;
   marks: number;
   explanation: string | null;
+  answerGuide: string | null;
   choices: { id: string; order: number; text: string; isCorrect: boolean }[];
 }
 
+export interface PaperSection {
+  id: string;
+  order: number;
+  title: string;
+  instructions: string | null;
+}
+
 export interface AssessmentDetail extends Assessment {
+  sections: PaperSection[];
   questions: StaffQuestion[];
 }
 
@@ -146,18 +172,29 @@ export interface RosterRow {
     passed: boolean | null;
     submittedAt: string | null;
     autoSubmitted: boolean;
+    needsMarking?: boolean;
     durationSeconds: number | null;
   } | null;
+}
+
+export interface ScriptToMark {
+  attemptId: string;
+  number: number;
+  submittedAt: string | null;
+  student: { id: string; studentNumber: string | null; user: PersonName };
 }
 
 export interface AssessmentResults {
   assessment: AssessmentDetail;
   roster: RosterRow[];
+  toMark: ScriptToMark[];
   questions: {
     id: string;
     order: number;
+    type: QuestionType;
     text: string;
     marks: number;
+    averageMarks: number | null;
     answered: number;
     skipped: number;
     correctRate: number | null;
@@ -222,6 +259,80 @@ export async function getAssessmentResults(assessmentId: string) {
   return (await apiRequest<AssessmentResults>(`/api/assessments/${id(assessmentId)}/results`)).data;
 }
 
+export interface Script {
+  attempt: { id: string; number: number; submittedAt: string | null; autoSubmitted: boolean; score: number | null; maxScore: number; needsMarking: boolean; markedAt: string | null };
+  student: { id: string; studentNumber: string | null; user: PersonName };
+  sections: PaperSection[];
+  questions: {
+    id: string;
+    order: number;
+    sectionId: string | null;
+    type: QuestionType;
+    text: string;
+    marks: number;
+    answerGuide: string | null;
+    choices: { id: string; text: string; isCorrect: boolean }[];
+    answer: { choiceId: string | null; text: string | null; isCorrect: boolean; marksAwarded: number; feedback: string | null; markedAt: string | null } | null;
+  }[];
+}
+
+export async function getScript(assessmentId: string, attemptId: string) {
+  return (await apiRequest<Script>(`/api/assessments/${id(assessmentId)}/scripts/${id(attemptId)}`)).data;
+}
+
+export async function markScript(assessmentId: string, attemptId: string, marks: { questionId: string; marksAwarded: number; feedback: string | null }[]) {
+  return (await apiRequest<Script>(`/api/assessments/${id(assessmentId)}/scripts/${id(attemptId)}/marks`, { method: 'PUT', body: { marks } })).data;
+}
+
+// ---------- Question bank ----------
+
+export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = { EASY: 'Easy', MEDIUM: 'Medium', HARD: 'Hard' };
+
+export interface BankItemInput {
+  courseId: string;
+  type: QuestionType;
+  text: string;
+  marks: number;
+  explanation?: string | null;
+  answerGuide?: string | null;
+  choices: ChoiceInput[];
+  topic?: string | null;
+  difficulty?: Difficulty | null;
+}
+
+export interface BankItem extends BankItemInput {
+  id: string;
+  explanation: string | null;
+  answerGuide: string | null;
+  topic: string | null;
+  difficulty: Difficulty | null;
+  timesUsed: number;
+  createdAt: string;
+  updatedAt: string;
+  course: CourseRef;
+  createdBy: PersonName & { id: string };
+}
+
+export async function listBank(params: { courseId?: string; type?: QuestionType; topic?: string; difficulty?: Difficulty; search?: string } = {}) {
+  return (await apiRequest<{ items: BankItem[]; topics: string[] }>(`/api/question-bank${qs(params)}`)).data;
+}
+export async function createBankItem(input: BankItemInput) {
+  return (await apiRequest<BankItem>('/api/question-bank', { method: 'POST', body: input })).data;
+}
+export async function saveBankItems(items: BankItemInput[]) {
+  return (await apiRequest<{ saved: number; skipped: number }>('/api/question-bank/bulk', { method: 'POST', body: { items } })).data;
+}
+export async function updateBankItem(itemId: string, input: BankItemInput) {
+  return (await apiRequest<BankItem>(`/api/question-bank/${id(itemId)}`, { method: 'PUT', body: input })).data;
+}
+export async function deleteBankItem(itemId: string) {
+  await apiRequest(`/api/question-bank/${id(itemId)}`, { method: 'DELETE' });
+}
+export async function markBankItemsUsed(ids: string[]) {
+  if (ids.length) await apiRequest('/api/question-bank/used', { method: 'POST', body: { ids } });
+}
+
 // ---------- Student shapes ----------
 
 export interface StudentAssessment {
@@ -246,16 +357,20 @@ export interface StudentAssessment {
   resultsVisible: boolean;
   resultsMessage: string | null;
   best: { attemptId: string; score: number | null; maxScore: number; percent: number; passed: boolean | null } | null;
-  /** Handed-in attempts, oldest first. `percent` is null until marks are released. */
-  attempts: { id: string; number: number; startedAt: string; submittedAt: string | null; autoSubmitted: boolean; percent: number | null }[];
+  /** Handed-in attempts, oldest first. `percent` is null until marks are released (and written answers marked). */
+  attempts: { id: string; number: number; startedAt: string; submittedAt: string | null; autoSubmitted: boolean; percent: number | null; needsMarking?: boolean }[];
 }
 
 export interface AttemptQuestion {
   id: string;
   number: number;
+  sectionId: string | null;
+  type: QuestionType;
   text: string;
   marks: number;
   selectedChoiceId: string | null;
+  textAnswer: string | null;
+  feedback?: string | null;
   choices: { id: string; text: string; isCorrect?: boolean }[];
   marksAwarded?: number;
   isCorrect?: boolean;
@@ -283,13 +398,14 @@ export interface AttemptView {
     durationMinutes: number | null;
     passMark: number | null;
     closesAt: string;
+    sections: PaperSection[];
   };
   result: { score: number | null; maxScore: number; percent: number; passed: boolean | null; correct: number; answered: number } | null;
   resultsMessage: string | null;
   questions: AttemptQuestion[];
 }
 
-export type AnswerInput = { questionId: string; choiceId: string | null };
+export type AnswerInput = { questionId: string; choiceId?: string | null; text?: string | null };
 
 export async function listMyAssessments(kind?: AssessmentKind) {
   return (await apiRequest<StudentAssessment[]>(`/api/assessments${qs({ kind })}`)).data;

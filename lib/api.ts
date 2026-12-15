@@ -1,5 +1,6 @@
 
 import type { RoleSlug } from './demo-data';
+import { uploadFetch } from './upload-tracker';
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://localhost:4000';
@@ -94,6 +95,13 @@ export interface HopCourseRecord {
     id: string;
     code: string;
     title: string;
+    /** Where the course is scheduled in academic years (year, intake, semester). */
+    yearClasses?: {
+      id: string;
+      academicYear: { id: string; name: string; isActive: boolean; closedAt: string | null };
+      yearIntake: { id: string; name: string } | null;
+      term: { id: string; semester: string };
+    }[];
   } | null;
   createdAt?: string;
   updatedAt?: string;
@@ -353,7 +361,10 @@ export type FeePaymentMethod =
   | 'TNM_MPAMBA'
   | 'OTHER';
 
-export type FeePaymentStatus = 'PENDING' | 'CONFIRMED' | 'REVERSED';
+export type FeePaymentStatus = 'PENDING' | 'CONFIRMED' | 'REVERSED' | 'REJECTED';
+
+/** Ways a student can pay online and upload proof. */
+export type StudentPaymentMethod = 'BANK_TRANSFER' | 'AIRTEL_MONEY' | 'TNM_MPAMBA';
 export type FeeCategory =
   | 'TUITION'
   | 'REGISTRATION'
@@ -441,6 +452,13 @@ export interface FeePaymentRecord {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  submittedByStudent?: boolean;
+  proofName?: string | null;
+  proofUrl?: string | null;
+  proofMimeType?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+  reviewedBy?: { id: string; firstName: string; surname: string } | null;
   receipt?: FeeReceiptRecord | null;
   recordedBy?: {
     id: string;
@@ -539,6 +557,13 @@ export interface StudentFeeAccountRecord {
     reference: string | null;
     status: FeePaymentStatus;
     paidAt: string;
+    createdAt?: string;
+    notes?: string | null;
+    submittedByStudent?: boolean;
+    proofName?: string | null;
+    proofUrl?: string | null;
+    reviewedAt?: string | null;
+    reviewNote?: string | null;
     receipt: {
       receiptNumber: string;
       issuedAt: string;
@@ -665,12 +690,17 @@ export async function apiRequest<T>(
   let response: Response;
 
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body: requestBody,
-    });
-  } catch {
+    response = formDataBody
+      ? await uploadFetch(`${API_BASE_URL}${path}`, { method: options.method ?? 'POST', headers, body: formDataBody })
+      : await fetch(`${API_BASE_URL}${path}`, {
+          method: options.method ?? 'GET',
+          headers,
+          body: requestBody,
+        });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new ApiClientError(0, 'UPLOAD_CANCELLED', 'The upload was cancelled.');
+    }
     throw new ApiClientError(
       0,
       'NETWORK_ERROR',
@@ -905,7 +935,7 @@ export async function updateMyProfile(input: UserProfileInput): Promise<AuthUser
 export async function uploadMyProfileImage(file: File, token: string): Promise<AuthUser> {
   const form = new FormData();
   form.append('file', file);
-  const response = await fetch(`${API_BASE_URL}/api/users/me/profile-image`, {
+  const response = await uploadFetch(`${API_BASE_URL}/api/users/me/profile-image`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: form,
@@ -1049,6 +1079,41 @@ export async function listFeePayments(
     `/api/payments${query}`,
   );
 
+  return data;
+}
+
+/** Student reports a bank / mobile-money payment with proof; Finance verifies it. */
+export async function submitStudentFeePayment(
+  accountId: string,
+  input: { amount: number; method: StudentPaymentMethod; reference: string; paidAt?: string; notes?: string; proof: File },
+) {
+  const form = new FormData();
+  form.append('amount', String(input.amount));
+  form.append('method', input.method);
+  form.append('reference', input.reference);
+  if (input.paidAt) form.append('paidAt', input.paidAt);
+  if (input.notes) form.append('notes', input.notes);
+  form.append('file', input.proof);
+  const { data } = await apiRequest<FeePaymentRecord>(
+    `/api/payments/my-fee-accounts/${encodeURIComponent(accountId)}/payments`,
+    { method: 'POST', body: form },
+  );
+  return data;
+}
+
+export async function approveFeePayment(paymentId: string, note?: string) {
+  const { data } = await apiRequest<{ paymentId: string; balance: number; receipt: FeeReceiptRecord }>(
+    `/api/payments/${encodeURIComponent(paymentId)}/approve`,
+    { method: 'POST', body: { note: note || null } },
+  );
+  return data;
+}
+
+export async function rejectFeePayment(paymentId: string, reason: string) {
+  const { data } = await apiRequest<FeePaymentRecord>(
+    `/api/payments/${encodeURIComponent(paymentId)}/reject`,
+    { method: 'POST', body: { reason } },
+  );
   return data;
 }
 

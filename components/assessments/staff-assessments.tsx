@@ -51,10 +51,26 @@ import {
   type AssessmentInput,
   type AssessmentKind,
   type ResultsRelease,
+  type BankItem,
+  type QuestionType,
+  markBankItemsUsed,
+  saveBankItems,
 } from '@/lib/assessments-api';
 import './assessments.css';
-
-const LETTERS = 'ABCDEFGH';
+import { printPaper } from './paper-print';
+import { BankPicker, QuestionBankWorkspace } from './question-bank';
+import { MarkScriptsDialog } from './mark-scripts';
+import {
+  LETTERS,
+  QuestionEditor,
+  bankInputOf,
+  blankQuestion,
+  draftOfBankItem,
+  newKey,
+  questionProblems,
+  type ChoiceDraft,
+  type QuestionDraft,
+} from './question-editor';
 
 // ------------------------------------------------------
 // Shared pieces (lecturer + Head of Programs)
@@ -66,6 +82,11 @@ export function KindBadge({ kind }: { kind: AssessmentKind }) {
 
 export function AssessmentPill({ item }: { item: Pick<Assessment, 'status' | 'phase'> }) {
   return <StatusPill status={assessmentTone(item.status, item.phase)} label={assessmentLabel(item.status, item.phase)} />;
+}
+
+/** "45s" or "12 min" for the time available per question. */
+function perQuestion(seconds: number) {
+  return seconds < 120 ? `${Math.round(seconds)}s` : `${Math.round(seconds / 60)} min`;
 }
 
 function minutesLabel(value: number | null) {
@@ -98,30 +119,101 @@ export function PaperFacts({ item }: { item: Assessment }) {
 }
 
 /** The paper as written, with the correct answers highlighted (staff only). */
+function PreviewQuestion({ question }: { question: AssessmentDetail['questions'][number] }) {
+  return (
+    <li>
+      <div className="aq-paper-head">
+        <strong>
+          Question {question.order}
+          {question.type === 'STRUCTURED' && <em className="aq-type-tag">Structured</em>}
+        </strong>
+        <span>{marksLabel(question.marks)}</span>
+      </div>
+      <p className="aq-question-text">{question.text}</p>
+      {question.type === 'STRUCTURED' ? (
+        question.answerGuide ? (
+          <div className="aq-guide">
+            <b>Marking guide</b>
+            <p>{question.answerGuide}</p>
+          </div>
+        ) : (
+          <p className="lp-muted">Students write their answer. No marking guide given.</p>
+        )
+      ) : (
+        <ul>
+          {question.choices.map((choice, index) => (
+            <li key={choice.id} className={choice.isCorrect ? 'correct' : ''}>
+              <b>{LETTERS[index]}</b>
+              <span>{choice.text}</span>
+              {choice.isCorrect && <em>Correct answer</em>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {question.explanation && <p className="aq-explain">💡 {question.explanation}</p>}
+    </li>
+  );
+}
+
 export function PaperPreview({ paper }: { paper: AssessmentDetail }) {
   if (!paper.questions.length) return <p className="lp-muted">This paper has no questions yet.</p>;
+  const sections = paper.sections ?? [];
+  if (!sections.length) {
+    return (
+      <ol className="aq-paper">
+        {paper.questions.map((question) => (
+          <PreviewQuestion key={question.id} question={question} />
+        ))}
+      </ol>
+    );
+  }
+  const loose = paper.questions.filter((question) => !sections.some((section) => section.id === question.sectionId));
   return (
-    <ol className="aq-paper">
-      {paper.questions.map((question) => (
-        <li key={question.id}>
-          <div className="aq-paper-head">
-            <strong>Question {question.order}</strong>
-            <span>{marksLabel(question.marks)}</span>
-          </div>
-          <p className="aq-question-text">{question.text}</p>
-          <ul>
-            {question.choices.map((choice, index) => (
-              <li key={choice.id} className={choice.isCorrect ? 'correct' : ''}>
-                <b>{LETTERS[index]}</b>
-                <span>{choice.text}</span>
-                {choice.isCorrect && <em>Correct answer</em>}
-              </li>
-            ))}
-          </ul>
-          {question.explanation && <p className="aq-explain">💡 {question.explanation}</p>}
-        </li>
-      ))}
-    </ol>
+    <div className="aq-paper-sections">
+      {sections.map((section, index) => {
+        const list = paper.questions.filter((question) => question.sectionId === section.id);
+        const marks = list.reduce((sum, question) => sum + question.marks, 0);
+        return (
+          <section key={section.id} className="aq-paper-section">
+            <header>
+              <strong>
+                Section {LETTERS[index]}: {section.title}
+              </strong>
+              <span>
+                {list.length} question{list.length === 1 ? '' : 's'} · {marksLabel(marks)}
+              </span>
+            </header>
+            {section.instructions && <p className="aq-section-instructions">{section.instructions}</p>}
+            <ol className="aq-paper">
+              {list.map((question) => (
+                <PreviewQuestion key={question.id} question={question} />
+              ))}
+            </ol>
+          </section>
+        );
+      })}
+      {loose.length > 0 && (
+        <ol className="aq-paper">
+          {loose.map((question) => (
+            <PreviewQuestion key={question.id} question={question} />
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** Print buttons for a question paper and its marking scheme. */
+export function PrintButtons({ paper }: { paper: AssessmentDetail }) {
+  return (
+    <div className="aq-print-row">
+      <button type="button" className="lp-outline" onClick={() => printPaper(paper)}>
+        ⎙ Question paper (PDF)
+      </button>
+      <button type="button" className="lp-outline" onClick={() => printPaper(paper, { scheme: true })}>
+        ⎙ Marking scheme (PDF)
+      </button>
+    </div>
   );
 }
 
@@ -140,7 +232,10 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
   const results = useLoader(() => getAssessmentResults(assessmentId), [assessmentId]);
   const action = useAction();
   const [view, setView] = useState<'students' | 'questions'>('students');
+  const [marking, setMarking] = useState<{ ids: string[]; at: number } | null>(null);
   const data = results.data;
+  const toMark = data?.toMark ?? [];
+  const hasWritten = data?.assessment.questions.some((question) => question.type === 'STRUCTURED') ?? false;
   const paper = data?.assessment;
   const submitted = data?.roster.filter((row) => row.best).length ?? 0;
   const maxBand = Math.max(1, ...(data?.distribution.map((band) => band.count) ?? [1]));
@@ -175,6 +270,19 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
             )}
           </div>
           <Banner notice={action.notice} error={action.error} />
+          {toMark.length > 0 && (
+            <div className="aq-to-mark">
+              <div>
+                <strong>
+                  {toMark.length} script{toMark.length === 1 ? '' : 's'} waiting for marking
+                </strong>
+                <small>Multiple-choice answers are marked already. Mark the structured answers to finish each student&apos;s score.</small>
+              </div>
+              <button type="button" className="lp-primary" onClick={() => setMarking({ ids: toMark.map((row) => row.attemptId), at: 0 })}>
+                Mark scripts
+              </button>
+            </div>
+          )}
           {!paper.resultsVisible && paper.status === 'APPROVED' && (
             <p className="aq-callout">Students can&apos;t see their marks yet ({RELEASE_LABELS[paper.resultsRelease].toLowerCase()}).</p>
           )}
@@ -229,7 +337,7 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
 
           {view === 'students' ? (
             data.roster.length ? (
-              <LecturerTable headings={['Student', 'Attempts', 'Best score', 'Result', 'Submitted', 'Time taken']}>
+              <LecturerTable headings={['Student', 'Attempts', 'Best score', 'Result', 'Submitted', 'Time taken', ...(hasWritten ? ['Script'] : [])]}>
                 {data.roster.map((row) => (
                   <tr key={row.student.id}>
                     <td>
@@ -254,7 +362,9 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
                       )}
                     </td>
                     <td>
-                      {row.best?.passed === true ? (
+                      {row.best?.needsMarking ? (
+                        <StatusPill status="PENDING" label="Awaiting marking" />
+                      ) : row.best?.passed === true ? (
                         <StatusPill status="APPROVED" label="Passed" />
                       ) : row.best?.passed === false ? (
                         <StatusPill status="FAILED" label="Below pass mark" />
@@ -269,6 +379,15 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
                       {row.best?.autoSubmitted && <small>Time ran out</small>}
                     </td>
                     <td>{row.best?.durationSeconds ? `${Math.max(1, Math.round(row.best.durationSeconds / 60))} min` : '—'}</td>
+                    {hasWritten && (
+                      <td>
+                        {row.best && (
+                          <button type="button" className={row.best.needsMarking ? 'lp-primary aq-small-btn' : 'lp-outline aq-small-btn'} onClick={() => setMarking({ ids: [row.best!.attemptId], at: 0 })}>
+                            {row.best.needsMarking ? 'Mark' : 'View / re-mark'}
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </LecturerTable>
@@ -285,10 +404,21 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
                       <strong>
                         Q{question.order}. {question.text}
                       </strong>
-                      <span className={`aq-rate ${rateTone(question.correctRate) ?? ''}`}>
-                        {question.correctRate === null ? 'No answers yet' : `${question.correctRate}% correct`}
-                      </span>
+                      {question.type === 'STRUCTURED' ? (
+                        <span className={`aq-rate ${question.averageMarks === null ? '' : rateTone((question.averageMarks / Math.max(0.5, question.marks)) * 100) ?? ''}`}>
+                          {question.averageMarks === null ? 'Not marked yet' : `Average ${question.averageMarks} / ${question.marks}`}
+                        </span>
+                      ) : (
+                        <span className={`aq-rate ${rateTone(question.correctRate) ?? ''}`}>
+                          {question.correctRate === null ? 'No answers yet' : `${question.correctRate}% correct`}
+                        </span>
+                      )}
                     </div>
+                    {question.type === 'STRUCTURED' && (
+                      <small className="lp-muted">
+                        Structured question · {question.answered} answered
+                      </small>
+                    )}
                     <ul>
                       {question.choices.map((choice, index) => (
                         <li key={choice.id} className={choice.isCorrect ? 'correct' : ''}>
@@ -310,6 +440,15 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
           )}
         </div>
       )}
+      {marking && (
+        <MarkScriptsDialog
+          assessmentId={assessmentId}
+          attemptIds={marking.ids}
+          startAt={marking.at}
+          onClose={() => setMarking(null)}
+          onChanged={() => void results.reload()}
+        />
+      )}
     </LecturerDialog>
   );
 }
@@ -318,8 +457,7 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
 // Paper builder
 // ------------------------------------------------------
 
-type ChoiceDraft = { key: string; text: string; isCorrect: boolean };
-type QuestionDraft = { key: string; text: string; marks: string; explanation: string; choices: ChoiceDraft[] };
+type SectionDraft = { key: string; title: string; instructions: string };
 type PaperDraft = {
   id: string | null;
   courseId: string;
@@ -335,19 +473,22 @@ type PaperDraft = {
   shuffleChoices: boolean;
   resultsRelease: ResultsRelease;
   showAnswers: boolean;
+  sections: SectionDraft[];
   questions: QuestionDraft[];
   reviewNote: string | null;
 };
 
-const newKey = () => Math.random().toString(36).slice(2, 10);
-const blankChoice = (isCorrect = false): ChoiceDraft => ({ key: newKey(), text: '', isCorrect });
-const blankQuestion = (): QuestionDraft => ({
-  key: newKey(),
-  text: '',
-  marks: '1',
-  explanation: '',
-  choices: [blankChoice(), blankChoice(), blankChoice(), blankChoice()],
-});
+const blankSection = (title: string, instructions = ''): SectionDraft => ({ key: newKey(), title, instructions });
+
+/** Questions in the order the paper shows them: section by section. */
+function orderedQuestions(draft: Pick<PaperDraft, 'sections' | 'questions'>) {
+  if (!draft.sections.length) return draft.questions;
+  const known = new Set(draft.sections.map((section) => section.key));
+  return [
+    ...draft.sections.flatMap((section) => draft.questions.filter((question) => question.sectionKey === section.key)),
+    ...draft.questions.filter((question) => !question.sectionKey || !known.has(question.sectionKey)),
+  ];
+}
 
 function freshDraft(kind: AssessmentKind, courseId: string): PaperDraft {
   const start = new Date();
@@ -372,7 +513,13 @@ function freshDraft(kind: AssessmentKind, courseId: string): PaperDraft {
     shuffleChoices: kind === 'EXAM',
     resultsRelease: kind === 'EXAM' ? 'MANUAL' : 'IMMEDIATE',
     showAnswers: kind === 'QUIZ',
-    questions: [blankQuestion()],
+    ...(kind === 'EXAM'
+      ? (() => {
+          const a = blankSection('Multiple choice', 'Choose the one best answer for each question.');
+          const b = blankSection('Structured questions', 'Answer all questions in this section in full sentences.');
+          return { sections: [a, b], questions: [blankQuestion('MCQ', a.key), blankQuestion('STRUCTURED', b.key)] };
+        })()
+      : { sections: [], questions: [blankQuestion()] }),
     reviewNote: null,
   };
 }
@@ -394,11 +541,15 @@ function draftFrom(paper: AssessmentDetail): PaperDraft {
     resultsRelease: paper.resultsRelease,
     showAnswers: paper.showAnswers,
     reviewNote: paper.status === 'CHANGES_REQUESTED' ? paper.reviewNote : null,
+    sections: (paper.sections ?? []).map((section) => ({ key: section.id, title: section.title, instructions: section.instructions ?? '' })),
     questions: paper.questions.map((question) => ({
       key: question.id,
+      type: question.type ?? 'MCQ',
+      sectionKey: question.sectionId ?? null,
       text: question.text,
       marks: String(question.marks),
       explanation: question.explanation ?? '',
+      answerGuide: question.answerGuide ?? '',
       choices: question.choices.map((choice) => ({ key: choice.id, text: choice.text, isCorrect: choice.isCorrect })),
     })),
   };
@@ -412,14 +563,10 @@ function problemsOf(draft: PaperDraft) {
   else if (new Date(draft.closesAt) <= new Date(draft.opensAt)) problems.push('The closing time must be after the opening time.');
   if (draft.kind === 'EXAM' && !Number(draft.durationMinutes)) problems.push('Exams need a time limit.');
   if (!draft.questions.length) problems.push('Add at least one question.');
-  draft.questions.forEach((question, index) => {
-    const n = index + 1;
-    if (!question.text.trim()) problems.push(`Question ${n} has no text.`);
-    if (!(Number(question.marks) >= 0.5)) problems.push(`Question ${n} needs marks (0.5 or more).`);
-    if (question.choices.filter((choice) => choice.text.trim()).length < 2) problems.push(`Question ${n} needs at least two answer choices.`);
-    if (question.choices.some((choice) => !choice.text.trim())) problems.push(`Question ${n} has an empty choice. Fill it in or remove it.`);
-    if (question.choices.filter((choice) => choice.isCorrect).length !== 1) problems.push(`Question ${n}: choose the correct answer.`);
+  draft.sections.forEach((section, index) => {
+    if (!section.title.trim()) problems.push(`Give section ${LETTERS[index]} a title.`);
   });
+  orderedQuestions(draft).forEach((question, index) => problems.push(...questionProblems(question, `Question ${index + 1}`)));
   return problems;
 }
 
@@ -438,12 +585,19 @@ function toInput(draft: PaperDraft): AssessmentInput {
     shuffleChoices: draft.shuffleChoices,
     resultsRelease: draft.resultsRelease,
     showAnswers: draft.showAnswers,
-    questions: draft.questions.map((question) => ({
-      text: question.text.trim(),
-      marks: Math.round(Number(question.marks) * 2) / 2,
-      explanation: question.explanation.trim() || null,
-      choices: question.choices.map((choice) => ({ text: choice.text.trim(), isCorrect: choice.isCorrect })),
-    })),
+    sections: draft.sections.map((section) => ({ title: section.title.trim(), instructions: section.instructions.trim() || null })),
+    questions: orderedQuestions(draft).map((question) => {
+      const sectionIndex = draft.sections.findIndex((section) => section.key === question.sectionKey);
+      return {
+        type: question.type,
+        section: draft.sections.length ? Math.max(0, sectionIndex) : null,
+        text: question.text.trim(),
+        marks: Math.round(Number(question.marks) * 2) / 2,
+        explanation: question.explanation.trim() || null,
+        answerGuide: question.type === 'STRUCTURED' ? question.answerGuide.trim() || null : null,
+        choices: question.type === 'MCQ' ? question.choices.map((choice) => ({ text: choice.text.trim(), isCorrect: choice.isCorrect })) : [],
+      };
+    }),
   };
 }
 
@@ -507,7 +661,7 @@ export function parseQuestions(text: string) {
       if (choices.filter((choice) => choice.isCorrect).length !== 1) {
         problems.push(`Question "${head.slice(0, 40)}" needs exactly one correct answer. Pick it after importing.`);
       }
-      questions.push({ key: newKey(), text: head, marks, explanation, choices: choices.slice(0, 8) });
+      questions.push({ key: newKey(), type: 'MCQ', sectionKey: null, text: head, marks, explanation, answerGuide: '', choices: choices.slice(0, 8) });
     });
   return { questions, problems };
 }
@@ -543,21 +697,101 @@ function PaperBuilder({
   const [importing, setImporting] = useState(false);
   const [pasted, setPasted] = useState('');
   const [importNote, setImportNote] = useState<string[]>([]);
+  const [picking, setPicking] = useState<string | null | undefined>(undefined);
+  const [bankNote, setBankNote] = useState('');
   const action = useAction();
   const problems = problemsOf(draft);
   const total = draft.questions.reduce((sum, question) => sum + (Number(question.marks) || 0), 0);
   const exam = draft.kind === 'EXAM';
+  const numbers = new Map(orderedQuestions(draft).map((question, index) => [question.key, index + 1]));
+  const writtenCount = draft.questions.filter((question) => question.type === 'STRUCTURED').length;
+  const courseLabel = courses.find((course) => course.id === draft.courseId)?.code ?? 'course';
 
   const set = <K extends keyof PaperDraft>(key: K, value: PaperDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const setQuestion = (key: string, change: (question: QuestionDraft) => QuestionDraft) =>
     setDraft((current) => ({ ...current, questions: current.questions.map((question) => (question.key === key ? change(question) : question)) }));
-  const moveQuestion = (index: number, by: number) =>
+  const setSection = (key: string, change: Partial<SectionDraft>) =>
+    setDraft((current) => ({ ...current, sections: current.sections.map((section) => (section.key === key ? { ...section, ...change } : section)) }));
+  /** Swaps a question with its neighbour inside the same section. */
+  const moveQuestion = (key: string, by: number) =>
     setDraft((current) => {
-      const list = [...current.questions];
-      const [item] = list.splice(index, 1);
-      list.splice(Math.max(0, Math.min(list.length, index + by)), 0, item!);
-      return { ...current, questions: list };
+      const all = [...current.questions];
+      const at = all.findIndex((question) => question.key === key);
+      const sectionKey = all[at]!.sectionKey;
+      const peers = all.map((question, index) => ({ question, index })).filter((row) => !current.sections.length || row.question.sectionKey === sectionKey);
+      const target = peers[peers.findIndex((row) => row.index === at) + by];
+      if (!target) return current;
+      [all[at], all[target.index]] = [all[target.index]!, all[at]!];
+      return { ...current, questions: all };
     });
+  const addQuestion = (type: QuestionType, sectionKey: string | null) => setDraft((current) => ({ ...current, questions: [...current.questions, blankQuestion(type, sectionKey)] }));
+
+  function toggleSections(on: boolean) {
+    setDraft((current) => {
+      if (!on) return { ...current, sections: [], questions: orderedQuestions(current).map((question) => ({ ...question, sectionKey: null })) };
+      const hasMcq = current.questions.some((question) => question.type === 'MCQ');
+      const hasWritten = current.questions.some((question) => question.type === 'STRUCTURED');
+      if (hasMcq && hasWritten) {
+        const a = blankSection('Multiple choice', 'Choose the one best answer for each question.');
+        const b = blankSection('Structured questions', 'Answer all questions in this section in full sentences.');
+        return { ...current, sections: [a, b], questions: current.questions.map((question) => ({ ...question, sectionKey: question.type === 'MCQ' ? a.key : b.key })) };
+      }
+      const a = blankSection(hasWritten ? 'Structured questions' : 'Multiple choice');
+      return { ...current, sections: [a], questions: current.questions.map((question) => ({ ...question, sectionKey: a.key })) };
+    });
+  }
+
+  function removeSection(key: string) {
+    setDraft((current) => {
+      const index = current.sections.findIndex((section) => section.key === key);
+      const target = current.sections[index + 1] ?? current.sections[index - 1];
+      return {
+        ...current,
+        sections: current.sections.filter((section) => section.key !== key),
+        questions: current.questions.map((question) => (question.sectionKey === key ? { ...question, sectionKey: target?.key ?? null } : question)),
+      };
+    });
+  }
+
+  async function saveToBank(question: QuestionDraft) {
+    const issues = questionProblems(question, `Question ${numbers.get(question.key)}`);
+    if (issues.length) {
+      setBankNote(`Finish the question before saving it to the bank: ${issues[0]}`);
+      return;
+    }
+    await action.run(async () => {
+      const result = await saveBankItems([bankInputOf(question, draft.courseId)]);
+      setQuestion(question.key, (q) => ({ ...q, bankId: q.bankId ?? 'saved' }));
+      setBankNote(result.saved ? `Question ${numbers.get(question.key)} saved to the ${courseLabel} question bank.` : `Question ${numbers.get(question.key)} is already in the ${courseLabel} bank.`);
+    });
+  }
+
+  async function saveAllToBank() {
+    const ready = orderedQuestions(draft).filter((question) => !questionProblems(question, 'q').length);
+    if (!ready.length) {
+      setBankNote('Finish at least one question before saving to the bank.');
+      return;
+    }
+    await action.run(async () => {
+      const result = await saveBankItems(ready.map((question) => bankInputOf(question, draft.courseId)));
+      const saved = new Set(ready.map((question) => question.key));
+      setDraft((current) => ({ ...current, questions: current.questions.map((question) => (saved.has(question.key) ? { ...question, bankId: question.bankId ?? 'saved' } : question)) }));
+      setBankNote(`${result.saved} question${result.saved === 1 ? '' : 's'} saved to the ${courseLabel} bank${result.skipped ? `, ${result.skipped} already there` : ''}.`);
+    });
+  }
+
+  function addFromBank(items: BankItem[], sectionKey: string | null) {
+    setDraft((current) => ({
+      ...current,
+      questions: [
+        ...current.questions.filter((question) => question.text.trim() || question.choices.some((choice) => choice.text.trim()) || question.answerGuide.trim()),
+        ...items.map((item) => draftOfBankItem(item, sectionKey)),
+      ],
+    }));
+    void markBankItemsUsed(items.map((item) => item.id)).catch(() => undefined);
+    setBankNote(`Added ${items.length} question${items.length === 1 ? '' : 's'} from the bank.`);
+    setPicking(undefined);
+  }
 
   function switchKind(kind: AssessmentKind) {
     setDraft((current) => ({
@@ -696,15 +930,30 @@ function PaperBuilder({
           <header>
             <span>3</span>
             <h3>Questions</h3>
-            <button type="button" className="lp-outline aq-import-btn" onClick={() => setImporting((value) => !value)}>
-              {importing ? 'Close import' : '⇪ Paste questions'}
-            </button>
+            <div className="aq-step-tools">
+              <button type="button" className="lp-outline aq-import-btn" disabled={!draft.courseId} title={draft.courseId ? undefined : 'Choose a course first'} onClick={() => setPicking(draft.sections[draft.sections.length - 1]?.key ?? null)}>
+                ⌕ From question bank
+              </button>
+              <button type="button" className="lp-outline aq-import-btn" onClick={() => setImporting((value) => !value)}>
+                {importing ? 'Close import' : '⇪ Paste questions'}
+              </button>
+              <button type="button" className="lp-outline aq-import-btn" disabled={!draft.courseId || action.busy} title={draft.courseId ? 'Keep these questions for future papers' : 'Choose a course first'} onClick={() => void saveAllToBank()}>
+                ☆ Save all to bank
+              </button>
+            </div>
           </header>
+          <label className="aq-sections-toggle">
+            <input type="checkbox" checked={draft.sections.length > 0} onChange={(event) => toggleSections(event.target.checked)} />
+            <span>
+              <strong>Organise the paper into sections</strong>
+              <small>e.g. Section A multiple choice, Section B structured questions</small>
+            </span>
+          </label>
 
           {importing && (
             <div className="aq-import">
               <p>
-                Paste questions from a document. Leave a blank line between questions, put marks in brackets, and mark the right answer with{' '}
+                Paste multiple-choice questions from a document. Leave a blank line between questions, put marks in brackets, and mark the right answer with{' '}
                 <code>*</code> or an <code>Answer: B</code> line.
               </p>
               <textarea rows={8} value={pasted} placeholder={SAMPLE} onChange={(event) => setPasted(event.target.value)} />
@@ -715,11 +964,15 @@ function PaperBuilder({
                   disabled={!pasted.trim()}
                   onClick={() => {
                     const result = parseQuestions(pasted);
+                    const target = draft.sections[0]?.key ?? null;
                     setDraft((current) => ({
                       ...current,
-                      questions: [...current.questions.filter((question) => question.text.trim() || question.choices.some((choice) => choice.text.trim())), ...result.questions],
+                      questions: [
+                        ...current.questions.filter((question) => question.text.trim() || question.choices.some((choice) => choice.text.trim()) || question.answerGuide.trim()),
+                        ...result.questions.map((question) => ({ ...question, sectionKey: target })),
+                      ],
                     }));
-                    setImportNote([`Added ${result.questions.length} question${result.questions.length === 1 ? '' : 's'}.`, ...result.problems]);
+                    setImportNote([`Added ${result.questions.length} question${result.questions.length === 1 ? '' : 's'}${target ? ' to Section A' : ''}.`, ...result.problems]);
                     if (result.questions.length) setPasted('');
                   }}
                 >
@@ -738,142 +991,99 @@ function PaperBuilder({
               )}
             </div>
           )}
+          {bankNote && <p className="aq-bank-note">{bankNote}</p>}
 
-          <ol className="aq-question-list">
-            {draft.questions.map((question, index) => {
-              const missingAnswer = question.choices.filter((choice) => choice.isCorrect).length !== 1;
-              return (
-                <li key={question.key} className={`aq-q-editor${showErrors && (missingAnswer || !question.text.trim()) ? ' invalid' : ''}`}>
-                  <div className="aq-q-top">
-                    <strong>Question {index + 1}</strong>
-                    <label className="aq-marks">
-                      <input
-                        type="number"
-                        min={0.5}
-                        step={0.5}
-                        value={question.marks}
-                        aria-label={`Marks for question ${index + 1}`}
-                        onChange={(event) => setQuestion(question.key, (q) => ({ ...q, marks: event.target.value }))}
-                      />
-                      marks
-                    </label>
-                    <div className="aq-q-tools">
-                      <button type="button" title="Move up" aria-label="Move question up" disabled={index === 0} onClick={() => moveQuestion(index, -1)}>
-                        ↑
-                      </button>
-                      <button type="button" title="Move down" aria-label="Move question down" disabled={index === draft.questions.length - 1} onClick={() => moveQuestion(index, 1)}>
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        title="Duplicate"
-                        aria-label="Duplicate question"
-                        onClick={() =>
-                          setDraft((current) => {
-                            const list = [...current.questions];
-                            list.splice(index + 1, 0, { ...question, key: newKey(), choices: question.choices.map((choice) => ({ ...choice, key: newKey() })) });
-                            return { ...current, questions: list };
-                          })
-                        }
-                      >
-                        ⧉
-                      </button>
-                      <button
-                        type="button"
-                        title="Remove"
-                        aria-label="Remove question"
-                        className="danger"
-                        onClick={() => setDraft((current) => ({ ...current, questions: current.questions.filter((q) => q.key !== question.key) }))}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
-                  <textarea
-                    rows={2}
-                    placeholder="Type the question"
-                    aria-label={`Question ${index + 1} text`}
-                    value={question.text}
-                    onChange={(event) => setQuestion(question.key, (q) => ({ ...q, text: event.target.value }))}
-                  />
-                  {missingAnswer ? (
-                    <p className="aq-hint aq-hint-warn">Click the circle next to the correct answer. Students are marked against the one you tick.</p>
-                  ) : (
-                    <p className="aq-hint">Students are marked against the ticked answer. Click another circle to change it.</p>
-                  )}
-                  <ul className="aq-choice-editor">
-                    {question.choices.map((choice, choiceIndex) => (
-                      <li key={choice.key} className={choice.isCorrect ? 'correct' : ''}>
-                        <label className="aq-correct" title="Correct answer">
-                          <input
-                            type="radio"
-                            name={`correct-${question.key}`}
-                            checked={choice.isCorrect}
-                            aria-label={`Choice ${LETTERS[choiceIndex]} is correct`}
-                            onChange={() =>
-                              setQuestion(question.key, (q) => ({ ...q, choices: q.choices.map((c) => ({ ...c, isCorrect: c.key === choice.key })) }))
-                            }
-                          />
-                          <b>{LETTERS[choiceIndex]}</b>
-                        </label>
-                        <input
-                          value={choice.text}
-                          maxLength={1000}
-                          placeholder={`Choice ${LETTERS[choiceIndex]}`}
-                          aria-label={`Choice ${LETTERS[choiceIndex]} text`}
-                          onChange={(event) =>
-                            setQuestion(question.key, (q) => ({ ...q, choices: q.choices.map((c) => (c.key === choice.key ? { ...c, text: event.target.value } : c)) }))
-                          }
-                        />
-                        {choice.isCorrect && <em>Correct</em>}
-                        <button
-                          type="button"
-                          aria-label={`Remove choice ${LETTERS[choiceIndex]}`}
-                          disabled={question.choices.length <= 2}
-                          onClick={() => setQuestion(question.key, (q) => ({ ...q, choices: q.choices.filter((c) => c.key !== choice.key) }))}
-                        >
-                          ×
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="aq-q-foot">
-                    {question.choices.length < 8 && (
-                      <button type="button" className="lp-link" onClick={() => setQuestion(question.key, (q) => ({ ...q, choices: [...q.choices, blankChoice()] }))}>
-                        + Add choice
-                      </button>
-                    )}
+          {(draft.sections.length ? draft.sections : [null]).map((section, sectionIndex) => {
+            const list = section ? draft.questions.filter((question) => question.sectionKey === section.key) : draft.questions;
+            const sectionMarks = list.reduce((sum, question) => sum + (Number(question.marks) || 0), 0);
+            return (
+              <div key={section?.key ?? 'all'} className={section ? 'aq-section' : 'aq-section plain'}>
+                {section && (
+                  <div className="aq-section-head">
+                    <span className="aq-section-letter">Section {LETTERS[sectionIndex]}</span>
+                    <input
+                      className={showErrors && !section.title.trim() ? 'invalid' : ''}
+                      value={section.title}
+                      maxLength={160}
+                      placeholder="Section title, e.g. Multiple choice"
+                      aria-label={`Section ${LETTERS[sectionIndex]} title`}
+                      onChange={(event) => setSection(section.key, { title: event.target.value })}
+                    />
+                    <span className="aq-section-marks">
+                      {list.length} question{list.length === 1 ? '' : 's'} · {marksLabel(Math.round(sectionMarks * 2) / 2)}
+                    </span>
                     <button
                       type="button"
-                      className="lp-link"
-                      onClick={() => setQuestion(question.key, (q) => ({ ...q, choices: [{ ...blankChoice(), text: 'True' }, { ...blankChoice(), text: 'False' }] }))}
+                      className="aq-section-remove"
+                      aria-label={`Remove section ${LETTERS[sectionIndex]}`}
+                      title="Remove this section (its questions move to the next section)"
+                      disabled={draft.sections.length <= 1}
+                      onClick={() => removeSection(section.key)}
                     >
-                      Make it True / False
+                      ✕
                     </button>
-                  </div>
-                  <label className="aq-explain-field">
-                    Explanation shown after marking (optional)
                     <input
-                      value={question.explanation}
+                      className="aq-section-note"
+                      value={section.instructions}
                       maxLength={3000}
-                      placeholder="Why the answer is right, or where to read more"
-                      onChange={(event) => setQuestion(question.key, (q) => ({ ...q, explanation: event.target.value }))}
+                      placeholder="Instructions for this section (optional), e.g. Answer any TWO questions."
+                      aria-label={`Section ${LETTERS[sectionIndex]} instructions`}
+                      onChange={(event) => setSection(section.key, { instructions: event.target.value })}
                     />
-                  </label>
-                </li>
-              );
-            })}
-          </ol>
-          <button type="button" className="aq-add-question" onClick={() => set('questions', [...draft.questions, blankQuestion()])}>
-            + Add question
-          </button>
+                  </div>
+                )}
+                {list.length === 0 && <p className="aq-section-empty">No questions in this section yet.</p>}
+                <ol className="aq-question-list">
+                  {list.map((question, index) => (
+                    <QuestionEditor
+                      key={question.key}
+                      question={question}
+                      number={numbers.get(question.key) ?? index + 1}
+                      invalid={showErrors && questionProblems(question, 'q').length > 0}
+                      onChange={(change) => setQuestion(question.key, change)}
+                      canMoveUp={index > 0}
+                      canMoveDown={index < list.length - 1}
+                      onMove={(by) => moveQuestion(question.key, by)}
+                      onDuplicate={() =>
+                        setDraft((current) => {
+                          const all = [...current.questions];
+                          const at = all.findIndex((q) => q.key === question.key);
+                          all.splice(at + 1, 0, { ...question, key: newKey(), bankId: undefined, choices: question.choices.map((choice) => ({ ...choice, key: newKey() })) });
+                          return { ...current, questions: all };
+                        })
+                      }
+                      onRemove={() => setDraft((current) => ({ ...current, questions: current.questions.filter((q) => q.key !== question.key) }))}
+                      onSaveToBank={draft.courseId ? () => void saveToBank(question) : undefined}
+                    />
+                  ))}
+                </ol>
+                <div className="aq-add-row">
+                  <button type="button" className="aq-add-question" onClick={() => addQuestion('MCQ', section?.key ?? null)}>
+                    + Multiple choice
+                  </button>
+                  <button type="button" className="aq-add-question" onClick={() => addQuestion('STRUCTURED', section?.key ?? null)}>
+                    + Structured question
+                  </button>
+                  <button type="button" className="aq-add-question bank" disabled={!draft.courseId} title={draft.courseId ? undefined : 'Choose a course first'} onClick={() => setPicking(section?.key ?? null)}>
+                    + From question bank
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {draft.sections.length > 0 && draft.sections.length < LETTERS.length && (
+            <button type="button" className="aq-add-section" onClick={() => set('sections', [...draft.sections, blankSection('')])}>
+              + Add Section {LETTERS[draft.sections.length]}
+            </button>
+          )}
         </section>
 
         <footer className="aq-builder-foot">
           <div className="aq-tally">
-            <strong>{draft.questions.length}</strong> question{draft.questions.length === 1 ? '' : 's'} · <strong>{marksLabel(Math.round(total * 2) / 2)}</strong>
+            <strong>{draft.questions.length}</strong> question{draft.questions.length === 1 ? '' : 's'}
+            {writtenCount > 0 && ` (${draft.questions.length - writtenCount} multiple choice, ${writtenCount} structured)`} · <strong>{marksLabel(Math.round(total * 2) / 2)}</strong>
             {Number(draft.durationMinutes) > 0 && draft.questions.length > 0 && (
-              <small> · about {Math.round((Number(draft.durationMinutes) * 60) / draft.questions.length)}s per question</small>
+              <small> · about {perQuestion((Number(draft.durationMinutes) * 60) / draft.questions.length)} per question</small>
             )}
           </div>
           {showErrors && problems.length > 0 && (
@@ -896,9 +1106,15 @@ function PaperBuilder({
               Cancel
             </button>
           </div>
-          <small className="lp-muted">Students only see the paper after the Head of Programs approves it, and only between the opening and closing times.</small>
+          <small className="lp-muted">
+            Students only see the paper after the Head of Programs approves it, and only between the opening and closing times.
+            {writtenCount > 0 && ' Multiple-choice answers are marked automatically; you mark the structured answers from Results.'}
+          </small>
         </footer>
       </div>
+      {picking !== undefined && draft.courseId && (
+        <BankPicker courseId={draft.courseId} courseLabel={courseLabel} onClose={() => setPicking(undefined)} onPick={(items) => addFromBank(items, picking)} />
+      )}
     </LecturerDialog>
   );
 }
@@ -949,6 +1165,7 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
   const [resultsFor, setResultsFor] = useState<string | null>(null);
   const [extending, setExtending] = useState<Assessment | null>(null);
   const [fixingKey, setFixingKey] = useState<AssessmentDetail | null>(null);
+  const [view, setView] = useState<'papers' | 'bank'>('papers');
 
   const myCourses = useMemo(() => courses.data ?? [], [courses.data]);
   const rows = papers.data ?? [];
@@ -975,6 +1192,20 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
 
   async function openAnswerKey(row: Assessment) {
     await action.run(async () => setFixingKey(await getAssessment(row.id)));
+  }
+
+  async function print(row: Assessment, scheme: boolean) {
+    await action.run(async () => printPaper(await getAssessment(row.id), { scheme }));
+  }
+
+  /** Starts a new paper from questions picked in the bank. */
+  function paperFromBank(courseId: string, items: BankItem[], paperKind: AssessmentKind) {
+    const draft = freshDraft(paperKind, courseId);
+    const sectionFor = (type: QuestionType) => draft.sections.find((section) => (type === 'MCQ' ? /multiple/i.test(section.title) : /structured/i.test(section.title)))?.key ?? draft.sections[0]?.key ?? null;
+    draft.questions = items.map((item) => draftOfBankItem(item, sectionFor(item.type)));
+    if (draft.sections.length) draft.sections = draft.sections.filter((section) => draft.questions.some((question) => question.sectionKey === section.key));
+    void markBankItemsUsed(items.map((item) => item.id)).catch(() => undefined);
+    setBuilder(draft);
   }
 
   function startNew(paperKind: AssessmentKind) {
@@ -1005,7 +1236,7 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
         <div className="ll-tab-intro">
           <div>
             <h2>Quizzes &amp; exams</h2>
-            <p>Multiple-choice papers for this course. Students see them once they are approved.</p>
+            <p>Quizzes and exams for this course, with multiple-choice and structured questions. Students see them once they are approved.</p>
           </div>
           <div className="ll-tab-intro-actions">{newButtons}</div>
         </div>
@@ -1015,11 +1246,28 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
           <LecturerHero
             eyebrow="ONLINE ASSESSMENT"
             title="Papers that mark themselves."
-            copy="Write multiple-choice quizzes and exams, set the marks and the right answer for every question, and send them for approval. Students' scripts are marked the moment they submit."
+            copy="Build quizzes and exams from your question bank or write them fresh. Mix multiple-choice and structured questions in sections, print them for students sitting on paper, and send them for approval. Multiple-choice answers are marked the moment students submit."
             action={newButtons}
           />
         </>
       )}
+      {!scope && (
+        <div className="ll-tabs aq-view-tabs" role="tablist">
+          <button className={view === 'papers' ? 'active' : ''} onClick={() => setView('papers')}>
+            Papers
+          </button>
+          <button className={view === 'bank' ? 'active' : ''} onClick={() => setView('bank')}>
+            Question bank
+          </button>
+        </div>
+      )}
+      {view === 'bank' && !scope ? (
+        <QuestionBankWorkspace
+          courses={myCourses}
+          onUseInPaper={(courseId, items) => paperFromBank(courseId, items, items.some((item) => item.type === 'STRUCTURED') ? 'EXAM' : 'QUIZ')}
+        />
+      ) : (
+      <>
       <LecturerStats
         items={[
           ['Quizzes', counts.quizzes],
@@ -1088,6 +1336,7 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
               onWithdraw={() => run(() => withdrawAssessment(row.id), `"${row.title}" is back in your drafts.`)}
               onDuplicate={() => run(() => duplicateAssessment(row.id), `A copy of "${row.title}" was added to your drafts.`)}
               onArchive={(archived) => run(() => archiveAssessment(row.id, archived), archived ? `"${row.title}" archived.` : `"${row.title}" restored.`)}
+              onPrint={(scheme) => void print(row, scheme)}
               onRelease={() =>
                 confirm({
                   title: 'Release marks?',
@@ -1110,7 +1359,7 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
         </div>
       ) : (
         <EmptyState title={rows.length ? 'Nothing here' : 'No quizzes or exams yet'} action={!rows.length ? newButtons : undefined}>
-          {rows.length ? 'Try another tab or filter.' : 'Create your first multiple-choice quiz or exam. You choose the right answer and the marks for each question.'}
+          {rows.length ? 'Try another tab or filter.' : 'Create your first quiz or exam, from scratch or from your question bank.'}
         </EmptyState>
       )}
 
@@ -1119,6 +1368,8 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
           Send a paper for approval when it&apos;s ready. The Head of Programs checks it and either approves it or returns it with comments. Approved papers appear to
           enrolled students between the opening and closing times you set.
         </LecturerNote>
+      )}
+      </>
       )}
 
       {builder && (
@@ -1148,6 +1399,7 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
             </p>
           )}
           <PaperFacts item={preview} />
+          <PrintButtons paper={preview} />
           <PaperPreview paper={preview} />
         </LecturerDialog>
       )}
@@ -1306,6 +1558,7 @@ function PaperCard({
   onArchive,
   onRelease,
   onDelete,
+  onPrint,
 }: {
   row: Assessment;
   now: number;
@@ -1320,7 +1573,9 @@ function PaperCard({
   onArchive: (archived: boolean) => void;
   onRelease: () => void;
   onDelete: () => void;
+  onPrint: (scheme: boolean) => void;
 }) {
+  const toMark = row.stats.toMark ?? 0;
   const editable = row.status === 'DRAFT' || row.status === 'CHANGES_REQUESTED';
   const approved = row.status === 'APPROVED';
   const sat = row.stats.studentsSubmitted;
@@ -1337,7 +1592,12 @@ function PaperCard({
     );
   }
   if (row.status === 'PENDING_APPROVAL') actions.push(<button key="withdraw" className="lp-outline" onClick={onWithdraw}>Withdraw</button>);
-  if (approved || row.status === 'ARCHIVED') actions.push(<button key="results" className="lp-primary" onClick={onResults}>Results</button>);
+  if (approved || row.status === 'ARCHIVED')
+    actions.push(
+      <button key="results" className="lp-primary" onClick={onResults}>
+        {toMark ? `Mark ${toMark} script${toMark === 1 ? '' : 's'}` : 'Results'}
+      </button>,
+    );
   if (approved && row.phase !== 'CLOSED') actions.push(<button key="extend" className="lp-outline" onClick={onExtend}>Change closing time</button>);
   if (approved && row.phase === 'CLOSED') actions.push(<button key="extend" className="lp-outline" onClick={onExtend}>Reopen</button>);
   if (approved && !row.resultsVisible && row._count.attempts > 0) actions.push(<button key="release" className="lp-outline" onClick={onRelease}>Release marks</button>);
@@ -1381,6 +1641,11 @@ function PaperCard({
           </div>
           <Meter value={eligible ? (sat / eligible) * 100 : 0} />
           {!row.resultsVisible && row._count.attempts > 0 && <small>Marks not yet released to students</small>}
+          {toMark > 0 && (
+            <small className="aq-to-mark-note">
+              ✎ {toMark} script{toMark === 1 ? '' : 's'} with written answers to mark
+            </small>
+          )}
         </div>
       )}
       <div className="aq-card-actions">
@@ -1389,6 +1654,8 @@ function PaperCard({
           <summary aria-label="More actions">⋯</summary>
           <div>
             <button onClick={onPreview}>Preview paper</button>
+            <button onClick={() => onPrint(false)}>Print / PDF question paper</button>
+            <button onClick={() => onPrint(true)}>Print / PDF marking scheme</button>
             {!editable && <button onClick={onFixKey}>Check / fix answer key</button>}
             <button onClick={onDuplicate}>Duplicate</button>
             {row.status !== 'ARCHIVED' && row.status !== 'PENDING_APPROVAL' && <button onClick={() => onArchive(true)}>Archive</button>}
@@ -1459,7 +1726,7 @@ export function LiveAssessmentApprovals() {
       <LecturerHero
         eyebrow="ASSESSMENT QUALITY"
         title="Check every paper before students see it."
-        copy="Lecturers send multiple-choice quizzes and exams here. Review the questions, marks and answer key, then approve or return them with comments."
+        copy="Lecturers send quizzes and exams here. Review the sections, questions, marks, answer key and marking guides, then approve or return them with comments."
       />
       <LecturerStats
         items={[
@@ -1560,6 +1827,7 @@ export function LiveAssessmentApprovals() {
             {open.instructions && <p className="lp-muted">{open.instructions}</p>}
           </div>
           <PaperFacts item={open} />
+          <PrintButtons paper={open} />
           <ReviewChecks paper={open} />
           <h3 className="aq-section-title">Questions and answer key</h3>
           <PaperPreview paper={open} />
@@ -1596,20 +1864,31 @@ export function LiveAssessmentApprovals() {
 /** Quick quality checks to help the reviewer. */
 function ReviewChecks({ paper }: { paper: AssessmentDetail }) {
   const now = useNow(60_000);
-  const keys = paper.questions.map((question) => question.choices.findIndex((choice) => choice.isCorrect));
+  const mcq = paper.questions.filter((question) => question.type !== 'STRUCTURED');
+  const written = paper.questions.filter((question) => question.type === 'STRUCTURED');
+  const keys = mcq.map((question) => question.choices.findIndex((choice) => choice.isCorrect));
   const letters = keys.map((index) => LETTERS[index] ?? '?');
   const spread = new Set(letters).size;
   const minutes = paper.durationMinutes ?? 0;
   const checks: [boolean, string][] = [
-    [paper.questions.length > 0, `${paper.questions.length} questions worth ${marksLabel(paper.totalMarks)}`],
     [
-      paper.questions.length < 4 || spread > 1,
-      spread > 1 ? `Correct answers are spread over ${spread} letters (${letters.join(' ')})` : `Every correct answer is ${letters[0]}${paper.shuffleChoices ? ' (choices are shuffled for students)' : ''}`,
+      paper.questions.length > 0,
+      `${paper.questions.length} questions worth ${marksLabel(paper.totalMarks)}${written.length ? ` (${mcq.length} multiple choice, ${written.length} structured)` : ''}${paper.sections?.length ? ` in ${paper.sections.length} section${paper.sections.length === 1 ? '' : 's'}` : ''}`,
     ],
-    [paper.kind !== 'EXAM' || minutes > 0, minutes ? `${minutes} minutes, about ${Math.round((minutes * 60) / Math.max(1, paper.questions.length))}s per question` : 'No time limit'],
-    [!now || new Date(paper.closesAt).getTime() > now, now && new Date(paper.closesAt).getTime() <= now ? 'The closing time has already passed' : `Closes ${formatDateTime(paper.closesAt)}`],
-    [paper.questions.every((question) => question.explanation), paper.questions.every((question) => question.explanation) ? 'Every question has an explanation' : 'Some questions have no explanation'],
+    ...(written.length
+      ? ([[written.every((question) => question.answerGuide?.trim()), written.every((question) => question.answerGuide?.trim()) ? 'Every structured question has a marking guide' : 'Some structured questions have no marking guide']] as [boolean, string][])
+      : []),
   ];
+  if (mcq.length)
+    checks.push([
+      mcq.length < 4 || spread > 1,
+      spread > 1 ? `Correct answers are spread over ${spread} letters (${letters.join(' ')})` : `Every correct answer is ${letters[0]}${paper.shuffleChoices ? ' (choices are shuffled for students)' : ''}`,
+    ]);
+  checks.push(
+    [paper.kind !== 'EXAM' || minutes > 0, minutes ? `${minutes} minutes, about ${perQuestion((minutes * 60) / Math.max(1, paper.questions.length))} per question` : 'No time limit'],
+    [!now || new Date(paper.closesAt).getTime() > now, now && new Date(paper.closesAt).getTime() <= now ? 'The closing time has already passed' : `Closes ${formatDateTime(paper.closesAt)}`],
+    [mcq.every((question) => question.explanation), mcq.every((question) => question.explanation) ? 'Every multiple-choice question has an explanation' : 'Some multiple-choice questions have no explanation'],
+  );
   return (
     <ul className="aq-checks">
       {checks.map(([ok, text]) => (

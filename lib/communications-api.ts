@@ -1,4 +1,5 @@
 import { API_BASE_URL, TOKEN_STORAGE_KEY, apiRequest, type BackendRole } from './api';
+import { uploadFetch } from './upload-tracker';
 
 export type CommunicationAudience = 'ALL_USERS' | 'STUDENTS' | 'STAFF' | 'SPECIFIC_USERS';
 export type AnnouncementCategory =
@@ -262,7 +263,7 @@ export async function recordEventPayment(
     if (value !== undefined) formData.append(key, value instanceof File ? value : String(value));
   });
   const token = typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  const response = await fetch(`${API_BASE_URL}/api/communications/events/${id}/payments`, {
+  const response = await uploadFetch(`${API_BASE_URL}/api/communications/events/${id}/payments`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
