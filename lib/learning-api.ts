@@ -282,6 +282,7 @@ export interface Material {
   fileSize: number | null;
   allowDownload: boolean;
   approvedExternal: boolean;
+  youtubeVideoId?: string | null;
   /** Storage key of the preview image (video frame or first PDF page), if one was made. */
   thumbnailKey?: string | null;
   durationSeconds?: number | null;
@@ -633,8 +634,34 @@ export async function listMyCourses(academicPeriodId?: string) {
   return (await apiRequest<MyCourse[]>(`/api/learning/my-courses${qs({ academicPeriodId })}`)).data;
 }
 
+export interface VideoWatchSummary {
+  durationSeconds: number | null;
+  lastPositionSeconds: number;
+  furthestWatchedSeconds: number;
+  watchedSeconds: number;
+  percentWatched: number;
+  completedAt: string | null;
+}
+
 export interface WorkspaceMaterial extends Omit<Material, 'status' | 'courseId' | 'approvedExternal'> {
   completedAt: string | null;
+  watch?: VideoWatchSummary | null;
+}
+
+export interface WatchHeartbeatInput {
+  currentTime: number;
+  duration: number | null;
+  state: 'UNSTARTED' | 'ENDED' | 'PLAYING' | 'PAUSED' | 'BUFFERING' | 'CUED';
+  playbackRate: number;
+}
+
+export interface WatchHeartbeatResult extends VideoWatchSummary {
+  materialId: string;
+  youtubeVideoId: string;
+  allowedPositionSeconds: number;
+  completed: boolean;
+  jumpRejected: boolean;
+  rateRejected: boolean;
 }
 
 export interface WorkspaceAssignment extends Omit<Assignment, 'courseId'> {
@@ -673,6 +700,9 @@ export async function getCourseWorkspace(courseId: string) {
 }
 export async function setMaterialCompleted(materialId: string, completed: boolean) {
   await apiRequest(`/api/learning/materials/${id(materialId)}/complete`, { method: completed ? 'POST' : 'DELETE', body: completed ? {} : undefined });
+}
+export async function reportWatchProgress(materialId: string, input: WatchHeartbeatInput) {
+  return (await apiRequest<WatchHeartbeatResult>(`/api/learning/materials/${id(materialId)}/watch-progress`, { method: 'POST', body: input })).data;
 }
 
 // ---------- Protected files ----------
