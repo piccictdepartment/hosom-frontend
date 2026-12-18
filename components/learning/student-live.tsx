@@ -20,6 +20,7 @@ import {
   submitAssignment,
   type CourseWorkspace,
   type MyCourse,
+  type VideoWatchSummary,
   type WorkspaceAssignment,
   type WorkspaceMaterial,
 } from '@/lib/learning-api';
@@ -38,7 +39,9 @@ import {
 } from './shared';
 import { FileDrop } from '@/components/uploads/file-drop';
 import { MaterialPreview, MaterialThumb } from './material-thumb';
+import { YoutubeLessonPlayer } from './youtube-player';
 import { formatDuration } from '@/lib/thumbnails';
+import { parseYouTubeVideoId } from '@/lib/youtube';
 
 const COURSE_KEY = 'hosom:student-course';
 
@@ -326,8 +329,23 @@ export function LiveStudentLearningSpace() {
 
 function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () => Promise<void> }) {
   const [open, setOpen] = useState<WorkspaceMaterial | null>(null);
+  const [watchByMaterial, setWatchByMaterial] = useState<Record<string, VideoWatchSummary>>({});
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
+
+  function watchFor(material: WorkspaceMaterial) {
+    return watchByMaterial[material.id] ?? material.watch ?? null;
+  }
+
+  function rememberWatch(materialId: string, watch: VideoWatchSummary, completed: boolean) {
+    setWatchByMaterial((current) => ({ ...current, [materialId]: watch }));
+    setOpen((current) =>
+      current?.id === materialId
+        ? { ...current, watch, completedAt: watch.completedAt ?? current.completedAt }
+        : current,
+    );
+    if (completed) void onChange();
+  }
   const sections = [
     ...data.units.map((unit) => ({ id: unit.id, title: unit.title, description: unit.description, materials: unit.materials })),
     ...(data.generalMaterials.length
@@ -379,12 +397,23 @@ function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
                       {material.durationSeconds ? ` · ${formatDuration(material.durationSeconds)}` : ''}
                       {material.pageCount ? ` · ${material.pageCount} ${material.pageCount === 1 ? 'page' : 'pages'}` : ''}
                       {material.expiresAt ? ` · available until ${formatDate(material.expiresAt)}` : ''}
+                      {material.youtubeVideoId && !(material.completedAt || watchFor(material)?.completedAt)
+                        ? ` · watched ${watchFor(material)?.percentWatched ?? 0}%`
+                        : ''}
                     </small>
                   </button>
-                  <label className="ll-complete">
-                    <input type="checkbox" checked={Boolean(material.completedAt)} disabled={pending === material.id} onChange={() => toggle(material)} />
-                    {material.completedAt ? 'Completed' : 'Mark complete'}
-                  </label>
+                  {material.youtubeVideoId ? (
+                    <span className="ll-complete">
+                      {material.completedAt || watchFor(material)?.completedAt
+                        ? 'Completed'
+                        : `${watchFor(material)?.percentWatched ?? 0}% watched`}
+                    </span>
+                  ) : (
+                    <label className="ll-complete">
+                      <input type="checkbox" checked={Boolean(material.completedAt)} disabled={pending === material.id} onChange={() => toggle(material)} />
+                      {material.completedAt ? 'Completed' : 'Mark complete'}
+                    </label>
+                  )}
                 </li>
               ))}
             </ul>
@@ -398,23 +427,34 @@ function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
           </button>
           <span className="ll-kicker">{MATERIAL_TYPE_LABELS[open.type]}</span>
           <h2>{open.title}</h2>
-          <MaterialPreview
-            key={open.id}
-            material={open}
-            onOpen={
-              open.url
-                ? () => {
-                    openResource(open.url!, { fileName: open.fileName }).catch((err) =>
-                      setError(err instanceof Error ? err.message : 'This file could not be opened.'),
-                    );
-                  }
-                : undefined
-            }
-          />
+          {open.youtubeVideoId ? (
+            <YoutubeLessonPlayer
+              key={open.id}
+              materialId={open.id}
+              videoId={open.youtubeVideoId}
+              title={open.title}
+              initialWatch={watchFor(open)}
+              onProgress={(watch, completed) => rememberWatch(open.id, watch, completed)}
+            />
+          ) : (
+            <MaterialPreview
+              key={open.id}
+              material={open}
+              onOpen={
+                open.url
+                  ? () => {
+                      openResource(open.url!, { fileName: open.fileName }).catch((err) =>
+                        setError(err instanceof Error ? err.message : 'This file could not be opened.'),
+                      );
+                    }
+                  : undefined
+              }
+            />
+          )}
           {open.description && <p>{open.description}</p>}
           {open.body && <div className="ll-lesson-body">{open.body}</div>}
           <div className="ll-modal-actions">
-            {open.url && (
+            {open.url && !open.youtubeVideoId && (
               <ResourceButton url={open.url} fileName={open.fileName} className="ll-btn primary">
                 Open {open.fileName ? open.fileName : 'resource'} ↗
               </ResourceButton>
@@ -424,17 +464,19 @@ function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
                 Download
               </ResourceButton>
             )}
-            <button
-              type="button"
-              className="ll-btn"
-              disabled={pending === open.id}
-              onClick={async () => {
-                await toggle(open);
-                setOpen(null);
-              }}
-            >
-              {open.completedAt ? 'Mark as not complete' : 'Mark as complete ✓'}
-            </button>
+            {!open.youtubeVideoId && (
+              <button
+                type="button"
+                className="ll-btn"
+                disabled={pending === open.id}
+                onClick={async () => {
+                  await toggle(open);
+                  setOpen(null);
+                }}
+              >
+                {open.completedAt ? 'Mark as not complete' : 'Mark as complete ✓'}
+              </button>
+            )}
           </div>
           {open.createdBy && <small className="ll-muted">Shared by {fullName(open.createdBy)}</small>}
         </StudentModal>
@@ -446,10 +488,17 @@ function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
 function ClassesTab({ data, onChange }: { data: CourseWorkspace; onChange: () => Promise<void> }) {
   const action = useAction();
   const now = useNow();
+  const [recording, setRecording] = useState<WorkspaceMaterial | null>(null);
   const live = data.liveClasses.filter((row) => row.phase === 'LIVE');
   const upcoming = data.liveClasses.filter((row) => row.phase === 'UPCOMING');
   const past = data.liveClasses.filter((row) => row.phase === 'PAST').reverse();
   const cancelled = data.liveClasses.filter((row) => row.phase === 'CANCELLED');
+  const materials = [...data.units.flatMap((unit) => unit.materials), ...data.generalMaterials];
+
+  function recordingMaterial(url: string) {
+    const videoId = parseYouTubeVideoId(url);
+    return materials.find((item) => (videoId && item.youtubeVideoId === videoId) || item.url === url) ?? null;
+  }
 
   async function join(classId: string) {
     // Open the tab synchronously so pop-up blockers allow it, then point it at the meeting.
@@ -529,16 +578,67 @@ function ClassesTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
                 </div>
                 <div className="ll-class-cta">
                   <StatusPill status={row.myAttendance?.status ?? 'NONE'} label={row.myAttendance ? row.myAttendance.status.toLowerCase() : 'not recorded'} />
-                  {row.recordingUrl && (
+                  {row.recordingUrl && parseYouTubeVideoId(row.recordingUrl) ? (
+                    <button
+                      type="button"
+                      className="ll-btn"
+                      onClick={() => {
+                        const material = recordingMaterial(row.recordingUrl!);
+                        if (material) setRecording(material);
+                        else setRecording({
+                          id: '',
+                          unitId: null,
+                          title: `Recording · ${row.title}`,
+                          description: null,
+                          body: null,
+                          type: 'RECORDED_CLASS',
+                          order: 1,
+                          url: row.recordingUrl,
+                          fileName: null,
+                          mimeType: null,
+                          fileSize: null,
+                          allowDownload: false,
+                          youtubeVideoId: parseYouTubeVideoId(row.recordingUrl),
+                          publishedAt: null,
+                          expiresAt: null,
+                          completedAt: null,
+                          watch: null,
+                        });
+                      }}
+                    >
+                      Watch recording
+                    </button>
+                  ) : row.recordingUrl ? (
                     <a className="ll-btn" href={row.recordingUrl} target="_blank" rel="noreferrer">
                       Watch recording ↗
                     </a>
-                  )}
+                  ) : null}
                 </div>
               </article>
             ))}
           </div>
         </section>
+      )}
+      {recording?.youtubeVideoId && recording.id && (
+        <StudentModal label={recording.title} onClose={() => setRecording(null)} className="ll-modal">
+          <button className="student-feature-close" type="button" aria-label="Close" onClick={() => setRecording(null)}>
+            ×
+          </button>
+          <span className="ll-kicker">Recorded class</span>
+          <h2>{recording.title}</h2>
+          <YoutubeLessonPlayer
+            materialId={recording.id}
+            videoId={recording.youtubeVideoId}
+            title={recording.title}
+            initialWatch={recording.watch}
+            onProgress={(watch, completed) => {
+              setRecording((current) =>
+                current?.id === recording.id ? { ...current, watch, completedAt: watch.completedAt ?? current.completedAt } : current,
+              );
+              if (completed) void onChange();
+            }}
+          />
+        </StudentModal>
       )}
       {cancelled.length > 0 && (
         <section>

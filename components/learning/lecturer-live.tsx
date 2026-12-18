@@ -77,6 +77,8 @@ import {
 } from './shared';
 import { FileDrop } from '@/components/uploads/file-drop';
 import { MaterialPreview, MaterialThumb } from './material-thumb';
+import { YoutubePreview } from './youtube-player';
+import { parseYouTubeVideoId, youtubeThumbnailUrl } from '@/lib/youtube';
 import { createThumbnail, previewKind } from '@/lib/thumbnails';
 
 // ------------------------------------------------------
@@ -507,6 +509,8 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
   const [status, setStatus] = useState('');
   const [editing, setEditing] = useState<Partial<Material> | null>(null);
   const [upload, setUpload] = useState<File | null>(null);
+  const [urlDraft, setUrlDraft] = useState('');
+  const [typeDraft, setTypeDraft] = useState<MaterialType>('LECTURE_NOTES');
   const [addingUnit, setAddingUnit] = useState(false);
   const [preview, setPreview] = useState<Material | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Material | null>(null);
@@ -526,8 +530,17 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
     if (!courseId || !editing) return;
     const form = new FormData(event.currentTarget);
     const url = String(form.get('url') || '').trim();
+    const youtubeId = parseYouTubeVideoId(url);
     if (url && !url.startsWith('https://')) {
       action.setError('Resource links must start with https://');
+      return;
+    }
+    if (url && typeDraft === 'VIDEO_LECTURE' && !youtubeId) {
+      action.setError('Video lectures are hosted on YouTube. Paste a YouTube lesson link.');
+      return;
+    }
+    if (upload?.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(upload?.name ?? '')) {
+      action.setError('Lecture videos stay on YouTube. Upload documents, slides or audio, and paste a YouTube link for video lessons.');
       return;
     }
     if (upload && upload.size > 100 * 1024 * 1024) {
@@ -536,14 +549,14 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
     }
     const input = {
       title: String(form.get('title') || '').trim(),
-      type: String(form.get('type')) as MaterialType,
+      type: youtubeId ? (typeDraft === 'RECORDED_CLASS' ? 'RECORDED_CLASS' : 'VIDEO_LECTURE') : typeDraft,
       unitId: String(form.get('unitId') || '') || null,
       order: Number(form.get('order')) || rows.length + 1,
       description: String(form.get('description') || '').trim() || null,
       body: String(form.get('body') || '').trim() || null,
       // Keep a stored file's URL unless a new external link is typed.
       ...(url || !isStoredFile(editing.url) ? { url: url || null } : {}),
-      allowDownload: form.get('allowDownload') === 'on',
+      allowDownload: youtubeId ? false : form.get('allowDownload') === 'on',
       approvedExternal: form.get('approvedExternal') === 'on',
     };
     let previewNote = '';
@@ -651,6 +664,8 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
               onClick={() => {
                 setEditing({ type: 'LECTURE_NOTES', unitId: unitList[0]?.id ?? null, order: rows.length + 1, allowDownload: true });
                 setUpload(null);
+                setUrlDraft('');
+                setTypeDraft('LECTURE_NOTES');
               }}
             >
               + Add resource
@@ -685,7 +700,7 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
               <div className="lm-list">
                 {visible.map((row) => (
                   <article className="lm-row" key={row.id}>
-                    {row.thumbnailKey || previewKind({ name: row.fileName, type: row.mimeType }) ? (
+                    {row.youtubeVideoId || row.thumbnailKey || previewKind({ name: row.fileName, type: row.mimeType }) ? (
                       <MaterialThumb material={row} onClick={() => setPreview(row)} />
                     ) : (
                       <span className={`lm-icon ${isVideo(row.type) ? 'video' : isAudio(row.type) ? 'audio' : row.type === 'ONLINE_RESOURCE' ? 'link' : ''}`} aria-hidden="true">
@@ -714,7 +729,15 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
                           {previewing === row.id ? 'Making preview…' : 'Make preview'}
                         </button>
                       )}
-                      <button type="button" onClick={() => { setEditing(row); setUpload(null); }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditing(row);
+                          setUpload(null);
+                          setUrlDraft(isStoredFile(row.url) ? '' : row.url ?? '');
+                          setTypeDraft(row.type);
+                        }}
+                      >
                         Edit
                       </button>
                       <button type="button" className="lm-outline" disabled={action.busy} onClick={() => toggleStatus(row)}>
@@ -779,7 +802,11 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
               </label>
               <label>
                 Resource type
-                <select name="type" defaultValue={editing.type}>
+                <select
+                  name="type"
+                  value={typeDraft}
+                  onChange={(event) => setTypeDraft(event.target.value as MaterialType)}
+                >
                   {MATERIAL_TYPES.map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
@@ -816,28 +843,51 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
                 placeholder="Explain the topic, key ideas and practical learning activities."
               />
             </label>
-            <FileDrop
-              label="Upload a file"
-              hint="PDF, Word, PowerPoint, Excel, MP4 video or MP3 audio"
-              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.mp4,.mp3,.png,.jpg,.jpeg,.webp"
-              file={upload}
-              onFile={setUpload}
-              currentName={editing.fileName}
-              disabled={action.busy}
-            />
+            {typeDraft !== 'VIDEO_LECTURE' && !parseYouTubeVideoId(urlDraft) && (
+              <FileDrop
+                label="Upload a file"
+                hint="PDF, Word, PowerPoint, Excel or MP3 audio. Video lessons use a YouTube link."
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.mp3,.png,.jpg,.jpeg,.webp"
+                file={upload}
+                onFile={setUpload}
+                currentName={editing.fileName}
+                disabled={action.busy}
+              />
+            )}
             <label>
-              Or an HTTPS resource link
+              {typeDraft === 'VIDEO_LECTURE' || typeDraft === 'RECORDED_CLASS'
+                ? 'YouTube lesson link'
+                : 'Or an HTTPS resource link'}
               <input
                 name="url"
                 type="url"
-                defaultValue={isStoredFile(editing.url) ? '' : editing.url ?? ''}
-                placeholder="https://…"
+                value={urlDraft}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setUrlDraft(next);
+                  if (parseYouTubeVideoId(next) && typeDraft !== 'RECORDED_CLASS') setTypeDraft('VIDEO_LECTURE');
+                }}
+                placeholder={typeDraft === 'VIDEO_LECTURE' ? 'https://www.youtube.com/watch?v=…' : 'https://…'}
               />
+              <small>
+                {parseYouTubeVideoId(urlDraft)
+                  ? 'Students watch this YouTube lesson in HOSOM from start to finish. The video file is not uploaded here.'
+                  : 'Paste an unlisted YouTube link for a video lecture. Enable embedding on the YouTube video.'}
+              </small>
             </label>
-            <label className="lp-check">
-              <input name="allowDownload" type="checkbox" defaultChecked={editing.allowDownload !== false} /> Allow students to
-              download this file
-            </label>
+            {parseYouTubeVideoId(urlDraft) && (
+              <div className="yt-draft-preview">
+                {/* eslint-disable-next-line @next/next/no-img-element -- YouTube thumbnail host */}
+                <img src={youtubeThumbnailUrl(parseYouTubeVideoId(urlDraft)!)} alt="" />
+                <span>YouTube lesson · progress will be tracked</span>
+              </div>
+            )}
+            {!parseYouTubeVideoId(urlDraft) && (
+              <label className="lp-check">
+                <input name="allowDownload" type="checkbox" defaultChecked={editing.allowDownload !== false} /> Allow students to
+                download this file
+              </label>
+            )}
             <label className="lp-check">
               <input name="approvedExternal" type="checkbox" defaultChecked={editing.approvedExternal === true} /> I have reviewed
               and approved this external resource
@@ -858,10 +908,14 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
         <LecturerDialog label={preview.title} onClose={() => setPreview(null)} wide>
           <span className="lp-kicker">{MATERIAL_TYPE_LABELS[preview.type]}</span>
           <h2>{preview.title}</h2>
-          <MaterialPreview key={preview.id} material={preview} />
+          {preview.youtubeVideoId ? (
+            <YoutubePreview videoId={preview.youtubeVideoId} title={preview.title} />
+          ) : (
+            <MaterialPreview key={preview.id} material={preview} />
+          )}
           {preview.description && <p>{preview.description}</p>}
           {preview.body && <div className="ll-lesson-body">{preview.body}</div>}
-          {preview.url && (
+          {preview.url && !preview.youtubeVideoId && (
             <div className="lp-actions">
               <ResourceButton url={preview.url} fileName={preview.fileName} className="lp-primary">
                 Open {preview.fileName ? 'file' : 'resource'} ↗
@@ -1179,7 +1233,8 @@ export function LiveLecturerLiveClasses({ scope }: CourseScope = {}) {
               <>
                 <label>
                   Recording link (optional)
-                  <input name="recordingUrl" type="url" placeholder="https://…" defaultValue={editing.recordingUrl ?? ''} />
+                  <input name="recordingUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" defaultValue={editing.recordingUrl ?? ''} />
+                  <small>Use a YouTube link so students can watch the recording in HOSOM and progress can be checked.</small>
                 </label>
                 <label className="lp-check">
                   <input type="checkbox" name="publishRecording" defaultChecked /> Also publish the recording to the course

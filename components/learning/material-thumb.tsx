@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchProtectedFile, isStoredFile, materialThumbnailUrl, type Material } from '@/lib/learning-api';
 import { formatDuration, previewKind } from '@/lib/thumbnails';
+import { youtubeThumbnailUrl } from '@/lib/youtube';
 
 type ThumbMaterial = Pick<Material, 'id' | 'type' | 'title' | 'url' | 'fileName' | 'mimeType'> & {
   thumbnailKey?: string | null;
   durationSeconds?: number | null;
   pageCount?: number | null;
+  youtubeVideoId?: string | null;
 };
 
 // Preview images are small and reused across tabs, so object URLs are kept for the session.
@@ -115,14 +117,15 @@ export function MaterialThumb({
   done?: boolean;
   onClick?: () => void;
 }) {
-  const url = materialThumbnailUrl(material);
-  const { ref, src, failed } = useProtectedImage(url);
+  const url = material.youtubeVideoId ? null : materialThumbnailUrl(material);
+  const { ref, src: storedSrc, failed } = useProtectedImage(url);
+  const src = material.youtubeVideoId ? youtubeThumbnailUrl(material.youtubeVideoId) : storedSrc;
   const kind = kindOf(material);
   const className = `mt mt-${size}${kind ? ` mt-${kind}` : ''}${done ? ' mt-done' : ''}${src ? ' mt-ready' : ''}`;
   const content = (
     <>
       {src ? (
-        // eslint-disable-next-line @next/next/no-img-element -- a local object URL, not an optimisable asset
+        // eslint-disable-next-line @next/next/no-img-element -- a local object URL or YouTube preview, not an optimisable asset
         <img src={src} alt="" draggable={false} />
       ) : (
         <span className={`mt-placeholder${url && !failed ? ' loading' : ''}`} aria-hidden="true">
@@ -179,6 +182,14 @@ export function MaterialPreview({ material, onOpen }: { material: ThumbMaterial;
       if (src) URL.revokeObjectURL(src);
     };
   }, [video.src]);
+
+  if (material.youtubeVideoId) {
+    return (
+      <div className="mt-preview">
+        <MaterialThumb material={material} size="large" onClick={onOpen} />
+      </div>
+    );
+  }
 
   if (!material.thumbnailKey && !canPlayHere) return null;
 
