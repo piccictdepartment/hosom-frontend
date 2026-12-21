@@ -10,6 +10,8 @@ import {
 } from '@/components/lecturer/lecturer-pages';
 import {
   assignLecturerToCourse,
+  courseInPeriod,
+  coursePeriodLabel,
   createAcademicPeriod,
   deleteAcademicPeriod,
   formatDate,
@@ -47,7 +49,7 @@ export function HopLecturersWorkspace() {
   const courses = offerings.data ?? [];
   const currentPeriod = (periods.data ?? []).find((item) => item.isCurrent)?.id ?? '';
   const periodFilter = period ?? currentPeriod;
-  const scopedCourses = courses.filter((course) => !periodFilter || course.academicPeriodId === periodFilter);
+  const scopedCourses = courses.filter((course) => courseInPeriod(course, periodFilter));
   const unassigned = scopedCourses.filter((course) => course.status === 'ACTIVE' && !course.lecturers.length);
 
   const refresh = () => Promise.all([lecturers.reload(), offerings.reload()]);
@@ -148,7 +150,7 @@ export function HopLecturersWorkspace() {
         visiblePeople.length ? (
           <div className="ll-lecturer-grid">
             {visiblePeople.map((person) => {
-              const scoped = person.taughtCourses.filter((row) => !periodFilter || row.course.academicPeriod?.id === periodFilter);
+              const scoped = person.taughtCourses.filter((row) => courseInPeriod(row.course, periodFilter));
               const credits = scoped.reduce((sum, row) => sum + row.course.credits, 0);
               return (
                 <article className="ll-lecturer-card" key={person.id}>
@@ -221,7 +223,7 @@ export function HopLecturersWorkspace() {
                     </small>
                   </td>
                   <td>{course.program?.name ?? '—'}</td>
-                  <td>{course.academicPeriod?.name ?? '—'}</td>
+                  <td>{coursePeriodLabel(course, '—')}</td>
                   <td>{course._count.enrollments}</td>
                   <td>
                     <ul className="ll-chips">
@@ -320,7 +322,7 @@ export function HopLecturersWorkspace() {
                   <small>{row.course.title}</small>
                 </td>
                 <td>{row.course.program?.name ?? '—'}</td>
-                <td>{row.course.academicPeriod?.name ?? '—'}</td>
+                <td>{coursePeriodLabel(row.course, '—')}</td>
                 <td>{row.isPrimary ? 'Lead' : 'Co-lecturer'}</td>
                 <td>{row.course._count.enrollments}</td>
                 <td>{formatDate(row.assignedAt)}</td>
@@ -360,7 +362,7 @@ function AssignCoursesDialog({
     const visible = courses.filter(
       (course) =>
         (course.status === 'ACTIVE' || selected.has(course.id)) &&
-        (!period || course.academicPeriodId === period || selected.has(course.id)) &&
+        (!period || courseInPeriod(course, period) || selected.has(course.id)) &&
         `${course.code} ${course.title}`.toLowerCase().includes(query.toLowerCase()),
     );
     const map = new Map<string, CourseOffering[]>();
@@ -429,7 +431,7 @@ function AssignCoursesDialog({
                           {course.code} · {course.title}
                         </strong>
                         <small>
-                          {course.credits} credits · {course.academicPeriod?.name ?? 'No period'} · {course._count.enrollments} students
+                          {course.credits} credits · {coursePeriodLabel(course)} · {course._count.enrollments} students
                           {others.length ? ` · also taught by ${others.map((row) => fullName(row.lecturer)).join(', ')}` : ''}
                         </small>
                       </span>
@@ -493,7 +495,7 @@ export function HopEnrolmentMonitoring({ title = 'Enrolment Monitoring' }: { tit
   const current = rows.find((row) => row.isCurrent);
   const focusId = selected ?? current?.id ?? rows[0]?.id ?? '';
   const focus = rows.find((row) => row.id === focusId);
-  const focusCourses = (offerings.data ?? []).filter((course) => course.academicPeriodId === focusId);
+  const focusCourses = (offerings.data ?? []).filter((course) => courseInPeriod(course, focusId));
   const totalEnrolments = focusCourses.reduce((sum, course) => sum + course._count.enrollments, 0);
   const maxEnrolment = Math.max(1, ...focusCourses.map((course) => course._count.enrollments));
 

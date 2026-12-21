@@ -1,3 +1,5 @@
+import { loadPdfjs } from '@/lib/pdf';
+
 /**
  * Preview images for learning materials, made in the browser from the file itself:
  * a frame from a video, or the first page of a PDF. Returned as a small JPEG plus the
@@ -91,14 +93,8 @@ async function videoThumbnail(file: Blob): Promise<Thumbnail> {
   }
 }
 
-let pdfWorker: Worker | null = null;
-
 async function pdfThumbnail(file: Blob): Promise<Thumbnail> {
-  const pdfjs = await import('pdfjs-dist');
-  if (!pdfWorker) {
-    pdfWorker = new Worker(new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url), { type: 'module' });
-    pdfjs.GlobalWorkerOptions.workerPort = pdfWorker;
-  }
+  const pdfjs = await loadPdfjs();
   const document_ = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
   try {
     const page = await document_.getPage(1);

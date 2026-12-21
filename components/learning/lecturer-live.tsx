@@ -33,6 +33,9 @@ import {
   isStoredFile,
   listAssignments,
   listCourseMaterials,
+  courseInPeriod,
+  coursePeriodLabel,
+  coursePeriods,
   listCourseOfferings,
   listCourseUnits,
   listLiveClasses,
@@ -167,12 +170,12 @@ export function LiveLecturerCourses() {
   const [period, setPeriod] = useState('');
 
   const periods = useMemo(
-    () => [...new Map(courses.filter((c) => c.academicPeriod).map((c) => [c.academicPeriod!.id, c.academicPeriod!])).values()],
+    () => [...new Map(courses.flatMap((course) => coursePeriods(course)).map((item) => [item.id, item])).values()],
     [courses],
   );
   const visible = courses.filter(
     (course) =>
-      (!period || course.academicPeriodId === period) &&
+      courseInPeriod(course, period) &&
       `${course.code} ${course.title} ${course.program?.name ?? ''}`.toLowerCase().includes(query.toLowerCase()),
   );
   const students = courses.reduce((sum, course) => sum + course._count.enrollments, 0);
@@ -233,7 +236,7 @@ export function LiveLecturerCourses() {
                 <div className="ll-course-body">
                   <div className="ll-row-between">
                     <StatusPill status={course.status} />
-                    <small>{course.academicPeriod?.name ?? 'No period'}</small>
+                    <small>{coursePeriodLabel(course)}</small>
                   </div>
                   <h3>{course.title}</h3>
                   <p>{course.program?.name ?? 'General course'} · {course.credits} credits</p>
@@ -375,7 +378,7 @@ export function LiveLecturerCourseWorkspace({ courseId, tab }: { courseId: strin
           <div className="ll-course-badges">
             <span className="ll-course-code">{course.code}</span>
             <StatusPill status={course.status} />
-            <span className="ll-course-chip">{course.academicPeriod?.name ?? 'No academic period'}</span>
+            <span className="ll-course-chip">{coursePeriodLabel(course, 'No academic period')}</span>
           </div>
           <h1>{course.title}</h1>
           <p>
@@ -917,9 +920,11 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
           {preview.body && <div className="ll-lesson-body">{preview.body}</div>}
           {preview.url && !preview.youtubeVideoId && (
             <div className="lp-actions">
-              <ResourceButton url={preview.url} fileName={preview.fileName} className="lp-primary">
-                Open {preview.fileName ? 'file' : 'resource'} ↗
-              </ResourceButton>
+              {previewKind({ name: preview.fileName, type: preview.mimeType }) !== 'pdf' && (
+                <ResourceButton url={preview.url} fileName={preview.fileName} className="lp-primary">
+                  Open {preview.fileName ? 'file' : 'resource'} ↗
+                </ResourceButton>
+              )}
               {isStoredFile(preview.url) && (
                 <ResourceButton url={preview.url} fileName={preview.fileName} download>
                   Download

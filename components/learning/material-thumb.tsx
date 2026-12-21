@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchProtectedFile, isStoredFile, materialThumbnailUrl, type Material } from '@/lib/learning-api';
 import { formatDuration, previewKind } from '@/lib/thumbnails';
 import { youtubeThumbnailUrl } from '@/lib/youtube';
+import { PdfViewer } from './pdf-viewer';
 
 type ThumbMaterial = Pick<Material, 'id' | 'type' | 'title' | 'url' | 'fileName' | 'mimeType'> & {
   thumbnailKey?: string | null;
@@ -167,7 +168,7 @@ export function MaterialThumb({
 
 /**
  * The large preview in a material's detail view. Stored videos play right here (fetched with the
- * session token when the student presses play); PDFs open in a new tab.
+ * session token when the student presses play); PDFs open in the in-app page viewer.
  */
 export function MaterialPreview({ material, onOpen }: { material: ThumbMaterial; onOpen?: () => void }) {
   const kind = kindOf(material);
@@ -189,6 +190,10 @@ export function MaterialPreview({ material, onOpen }: { material: ThumbMaterial;
         <MaterialThumb material={material} size="large" onClick={onOpen} />
       </div>
     );
+  }
+
+  if (kind === 'pdf' && material.url) {
+    return <PdfViewer url={material.url} title={material.title} />;
   }
 
   if (!material.thumbnailKey && !canPlayHere) return null;
@@ -221,7 +226,6 @@ export function MaterialPreview({ material, onOpen }: { material: ThumbMaterial;
       )}
       {video.state === 'error' && <span className="mt-preview-note error">{video.message}</span>}
       {video.state === 'idle' && kind === 'video' && <span className="mt-preview-note">Press play to watch here</span>}
-      {kind === 'pdf' && onOpen && <span className="mt-preview-note">Click the page to open the PDF</span>}
     </div>
   );
 }

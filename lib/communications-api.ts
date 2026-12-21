@@ -305,6 +305,16 @@ export async function getUnreadNotificationCount() {
   return data.unreadCount;
 }
 
+export interface NotificationNavBadges {
+  unreadCount: number;
+  badges: { href: string; count: number }[];
+}
+
+export async function getUnreadNavBadges() {
+  const { data } = await apiRequest<NotificationNavBadges>('/api/notifications/nav-badges');
+  return data;
+}
+
 export async function markNotificationRead(id: string) {
   const { data } = await apiRequest<NotificationRecord>(`/api/notifications/${id}/read`, {
     method: 'PATCH',
@@ -315,6 +325,14 @@ export async function markNotificationRead(id: string) {
 export async function markAllNotificationsRead() {
   const { data } = await apiRequest<{ updated: number }>('/api/notifications/read-all', {
     method: 'POST',
+  });
+  return data;
+}
+
+export async function markNotificationsReadForPaths(paths: string[]) {
+  const { data } = await apiRequest<{ updated: number }>('/api/notifications/read-for-paths', {
+    method: 'POST',
+    body: { paths },
   });
   return data;
 }
