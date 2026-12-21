@@ -1,20 +1,92 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Brand } from '@/components/site/brand';
 import { useAuth } from '@/components/providers/auth-provider';
 import { roleEnumToSlug } from '@/lib/api';
+import { getUnreadNavBadges, markNotificationsReadForPaths } from '@/lib/communications-api';
 import { portalHref, roles, type RoleSlug } from '@/lib/demo-data';
+import {
+  badgeCountForNavHref,
+  badgePathsForNavHref,
+  matchingNavHref,
+  NOTIFICATIONS_CHANGED_EVENT,
+  notifyNotificationsChanged,
+} from '@/lib/notification-nav';
 import { NotificationCenter } from '@/components/portal/notification-center';
+
+type NavBadge = { href: string; count: number };
 
 export function PortalShell({ role, children }: { role: RoleSlug; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [badges, setBadges] = useState<NavBadge[]>([]);
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading, demoMode, logout } = useAuth();
+  const { user, loading, demoMode, token, logout } = useAuth();
   const roleMeta = roles[role];
+  const live = Boolean(token) && !demoMode;
+  const clearingRef = useRef(false);
+
+  const navHrefs = useMemo(() => {
+    const sectionHrefs = roleMeta.groups.flatMap((group) => group.items.map((item) => portalHref(role, item)));
+    return [...sectionHrefs, portalHref(role, 'My Profile')];
+  }, [role, roleMeta.groups]);
+
+  const refreshBadges = useCallback(async () => {
+    if (!live) {
+      setBadges([]);
+      return;
+    }
+    try {
+      const result = await getUnreadNavBadges();
+      setBadges(result.badges);
+    } catch {
+      // Retried on the next navigation or notification change.
+    }
+  }, [live]);
+
+  useEffect(() => {
+    if (!live) {
+      setBadges([]);
+      return;
+    }
+    void refreshBadges();
+    const onChange = () => void refreshBadges();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onChange);
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') void refreshBadges();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onChange);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [live, refreshBadges]);
+
+  // Visiting a nav destination clears unseen activity for that page.
+  useEffect(() => {
+    if (!live || !pathname || clearingRef.current) return;
+    const activeHref = matchingNavHref(pathname, navHrefs);
+    if (!activeHref) return;
+    const paths = badgePathsForNavHref(activeHref, badges, role);
+    if (!paths.length) return;
+
+    clearingRef.current = true;
+    setBadges((current) => current.filter((badge) => !paths.includes(badge.href)));
+
+    void markNotificationsReadForPaths([...new Set([activeHref, ...paths])])
+      .then((result) => {
+        if (result.updated > 0) notifyNotificationsChanged();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        clearingRef.current = false;
+      });
+  }, [badges, live, navHrefs, pathname, role]);
 
   useEffect(() => {
     if (loading) return;
@@ -70,6 +142,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
               <span className="nav-group-label">{group.label}</span>
               {group.items.map((item, index) => {
                 const href = portalHref(role, item);
+                const badgeCount = badgeCountForNavHref(href, badges, role);
                 return (
                   <Link
                     key={item}
@@ -77,11 +150,17 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
                     onClick={() => setOpen(false)}
                     className={pathname === href || pathname.startsWith(`${href}/`) ? 'active' : ''}
                     aria-current={pathname === href ? 'page' : pathname.startsWith(`${href}/`) ? 'location' : undefined}
+                    aria-label={badgeCount > 0 ? `${item}, ${badgeCount} unseen` : undefined}
                   >
                     <span className="nav-icon" aria-hidden="true">
                       {index === 0 ? '◫' : ['◈', '▤', '◎', '▥', '◇'][index % 5]}
                     </span>
-                    {item}
+                    <span className="nav-label">{item}</span>
+                    {badgeCount > 0 && (
+                      <span className="nav-badge" aria-hidden="true">
+                        {badgeCount > 99 ? '99+' : badgeCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -96,7 +175,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
               aria-current={pathname === portalHref(role, 'My Profile') ? 'page' : undefined}
             >
               <span className="nav-icon" aria-hidden="true">◉</span>
-              My Profile
+              <span className="nav-label">My Profile</span>
             </Link>
           </div>
         </nav>

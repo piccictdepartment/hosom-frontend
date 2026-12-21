@@ -822,6 +822,72 @@ button.mt:hover .mt-play { background: #2563eb; transform: translate(-50%, -50%)
 @keyframes mt-spin { to { transform: rotate(360deg); } }
 .mt-player { overflow: hidden; border-radius: 14px; background: #000; }
 .mt-player video { display: block; width: 100%; max-height: 60vh; }
+.pdf-viewer { display: grid; gap: 10px; }
+.pdf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.pdf-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pdf-page-jump { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #475569; }
+.pdf-page-jump input {
+  width: 56px;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+}
+.pdf-zoom { min-width: 44px; text-align: center; font-size: 12px; font-weight: 700; color: #1e3a5f; }
+.pdf-pages {
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  min-height: min(70vh, 820px);
+  max-height: min(82vh, 980px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 14px;
+  background: #e2e8f0;
+}
+.student-feature-dialog.ll-modal:has(.pdf-viewer),
+.lp-dialog.wide:has(.pdf-viewer) {
+  width: min(1180px, calc(100vw - 32px));
+  max-width: min(1180px, calc(100vw - 32px));
+}
+.pdf-viewer.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 16px 16px;
+  background: #0f172a;
+}
+.pdf-viewer.is-expanded .pdf-toolbar {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #fff;
+}
+.pdf-viewer.is-expanded .pdf-pages {
+  min-height: 0;
+  max-height: none;
+  height: 100%;
+  border-radius: 12px;
+}
+.pdf-page {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+}
+.pdf-page canvas { display: block; max-width: 100%; height: auto; }
+.pdf-page-placeholder, .pdf-page-error, .pdf-status { margin: 0; font-size: 13px; color: #475569; }
+.pdf-page-error, .pdf-status.error { color: #b91c1c; }
 .yt-lesson { display: grid; gap: 10px; }
 .yt-player { overflow: hidden; border-radius: 14px; background: #000; aspect-ratio: 16 / 9; }
 .yt-player iframe, .yt-player > div, .yt-player iframe { display: block; width: 100%; height: 100%; border: 0; }

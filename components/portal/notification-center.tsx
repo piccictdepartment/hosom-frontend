@@ -27,7 +27,12 @@ import {
   markNotificationRead,
   type NotificationRecord,
 } from '@/lib/communications-api';
-import { portalHref, roles, sectionsFor, slugify, type RoleSlug } from '@/lib/demo-data';
+import { type RoleSlug } from '@/lib/demo-data';
+import {
+  NOTIFICATIONS_CHANGED_EVENT,
+  notifyNotificationsChanged,
+  resolveNotificationHref,
+} from '@/lib/notification-nav';
 import './notification-center.css';
 
 /** Any page can open the notification centre with `openNotifications()`. */
@@ -78,22 +83,6 @@ function dayGroup(value: string, now: number) {
   if (diffDays === 1) return 'Yesterday';
   if (diffDays < 7) return 'This week';
   return 'Earlier';
-}
-
-/**
- * Turns a notification link into a page this user can open. Links may name another role's page
- * ("/portal/finance/fee-accounts") or no role at all ("/portal/events").
- */
-function resolveHref(href: string | null, role: RoleSlug) {
-  if (!href || !href.startsWith('/portal/')) return null;
-  const [, , first, second] = href.split(/[/?#]/);
-  const roleSlugs = Object.keys(roles) as RoleSlug[];
-  const target = roleSlugs.includes(first as RoleSlug) ? (first as RoleSlug) : null;
-  if (target === role) return href;
-  const slug = target ? second : first;
-  const available = new Set([...sectionsFor(role).map(slugify), 'my-profile', 'overview']);
-  if (slug && available.has(slug)) return `/portal/${role}/${slug}`;
-  return portalHref(role, sectionsFor(role)[0]);
 }
 
 export function NotificationCenter({ role }: { role: RoleSlug }) {
@@ -150,8 +139,10 @@ export function NotificationCenter({ role }: { role: RoleSlug }) {
         window.setTimeout(() => setPulse(false), 2400);
         if (open) void load(1);
       }
+      const changed = lastUnread.current !== null && count !== lastUnread.current;
       lastUnread.current = count;
       setUnread(count);
+      if (changed) notifyNotificationsChanged();
     } catch {
       // A failed poll is retried on the next tick.
     }
@@ -218,8 +209,9 @@ export function NotificationCenter({ role }: { role: RoleSlug }) {
       setUnread((count) => Math.max(0, count - 1));
       // Wait for the save so the next page's bell shows the right count.
       await markNotificationRead(item.id).catch(() => undefined);
+      notifyNotificationsChanged();
     }
-    const target = resolveHref(item.href, role);
+    const target = resolveNotificationHref(item.href, role);
     if (target) {
       setOpen(false);
       router.push(target);
@@ -235,6 +227,7 @@ export function NotificationCenter({ role }: { role: RoleSlug }) {
     setUnread((count) => Math.max(0, count - 1));
     try {
       await markNotificationRead(item.id);
+      notifyNotificationsChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to update notification.');
     }
@@ -244,10 +237,19 @@ export function NotificationCenter({ role }: { role: RoleSlug }) {
     try {
       await markAllNotificationsRead();
       await load(1);
+      notifyNotificationsChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to update notifications.');
     }
   }
+
+  // Keep the bell count in step when another part of the portal clears page badges.
+  useEffect(() => {
+    if (!live) return;
+    const refresh = () => void poll();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refresh);
+  }, [live, poll]);
 
   const groups: { label: string; rows: NotificationRecord[] }[] = [];
   for (const item of items) {
@@ -319,7 +321,7 @@ export function NotificationCenter({ role }: { role: RoleSlug }) {
                   {group.rows.map((item) => {
                     const visual = visualFor(item);
                     const Icon = visual.icon;
-                    const target = resolveHref(item.href, role);
+                    const target = resolveNotificationHref(item.href, role);
                     return (
                       <article key={item.id} className={`nc-item${item.readAt ? '' : ' is-unread'}`}>
                         <button type="button" className="nc-item-main" onClick={() => void openItem(item)}>

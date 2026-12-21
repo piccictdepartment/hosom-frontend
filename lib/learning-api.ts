@@ -90,7 +90,45 @@ export async function deleteAcademicPeriod(periodId: string) {
 
 // ---------- Course offerings ----------
 
-export interface CourseOffering extends CourseRef {
+export interface CoursePlacement {
+  id?: string;
+  termId: string;
+  term: PeriodSummary;
+}
+
+export interface CoursePeriodSource {
+  academicPeriodId?: string | null;
+  academicPeriod?: PeriodSummary | null;
+  periods?: PeriodSummary[];
+  yearClasses?: CoursePlacement[];
+}
+
+/** Semesters this course is taught in, from year placements when they exist. */
+export function coursePeriods(course: CoursePeriodSource): PeriodSummary[] {
+  if (course.periods?.length) return course.periods;
+  const placed = course.yearClasses ?? [];
+  if (placed.length) return [...new Map(placed.map((row) => [row.term.id, row.term])).values()];
+  return course.academicPeriod ? [course.academicPeriod] : [];
+}
+
+export function coursePeriodIds(course: CoursePeriodSource) {
+  const periods = coursePeriods(course);
+  if (periods.length) return periods.map((period) => period.id);
+  const stamped = course.academicPeriodId ?? course.academicPeriod?.id;
+  return stamped ? [stamped] : [];
+}
+
+export function courseInPeriod(course: CoursePeriodSource, periodId?: string | null) {
+  if (!periodId) return true;
+  return coursePeriodIds(course).includes(periodId);
+}
+
+export function coursePeriodLabel(course: CoursePeriodSource, fallback = 'No period') {
+  const names = coursePeriods(course).map((period) => period.name);
+  return names.length ? names.join(', ') : fallback;
+}
+
+export interface CourseOffering extends CourseRef, CoursePeriodSource {
   description: string | null;
   credits: number;
   status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
@@ -141,13 +179,14 @@ export interface LecturerCourseAssignment {
   id: string;
   isPrimary: boolean;
   assignedAt: string;
-  course: CourseRef & {
-    credits: number;
-    status: string;
-    program: { id: string; code: string; name: string } | null;
-    academicPeriod: PeriodSummary | null;
-    _count: { enrollments: number; materials: number; assignments: number };
-  };
+  course: CourseRef &
+    CoursePeriodSource & {
+      credits: number;
+      status: string;
+      program: { id: string; code: string; name: string } | null;
+      academicPeriod: PeriodSummary | null;
+      _count: { enrollments: number; materials: number; assignments: number };
+    };
 }
 
 export interface LecturerRecord extends PersonName {
@@ -712,12 +751,7 @@ export function isStoredFile(url: string | null | undefined): url is string {
   return Boolean(url && url.startsWith('/api/uploads/'));
 }
 
-/** Fetches a protected backend file with the session token and returns a local object URL. */
-export async function fetchProtectedFile(url: string, download = false): Promise<string> {
-  const token = getStoredToken();
-  const response = await fetch(`${API_BASE_URL}${url}${download ? '?download=1' : ''}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+async function readFileResponse(response: Response) {
   if (!response.ok) {
     const json = await response.json().catch(() => null);
     throw new ApiClientError(
@@ -726,7 +760,26 @@ export async function fetchProtectedFile(url: string, download = false): Promise
       json?.error?.message || 'This file could not be opened.',
     );
   }
-  return URL.createObjectURL(await response.blob());
+  return response.blob();
+}
+
+/** Fetches a stored or public file and returns the blob, using the session token for backend files. */
+export async function fetchProtectedBlob(url: string, download = false): Promise<Blob> {
+  if (!url.startsWith('/api/')) {
+    return readFileResponse(await fetch(url));
+  }
+  const token = getStoredToken();
+  const downloadQuery = download ? `${url.includes('?') ? '&' : '?'}download=1` : '';
+  return readFileResponse(
+    await fetch(`${API_BASE_URL}${url}${downloadQuery}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+  );
+}
+
+/** Fetches a protected backend file with the session token and returns a local object URL. */
+export async function fetchProtectedFile(url: string, download = false): Promise<string> {
+  return URL.createObjectURL(await fetchProtectedBlob(url, download));
 }
 
 /** Opens or downloads a file: stored files are fetched with auth, external links open directly. */

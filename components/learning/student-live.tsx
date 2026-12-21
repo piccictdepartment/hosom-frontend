@@ -40,7 +40,7 @@ import {
 import { FileDrop } from '@/components/uploads/file-drop';
 import { MaterialPreview, MaterialThumb } from './material-thumb';
 import { YoutubeLessonPlayer } from './youtube-player';
-import { formatDuration } from '@/lib/thumbnails';
+import { formatDuration, previewKind } from '@/lib/thumbnails';
 import { parseYouTubeVideoId } from '@/lib/youtube';
 
 const COURSE_KEY = 'hosom:student-course';
@@ -454,7 +454,7 @@ function LessonsTab({ data, onChange }: { data: CourseWorkspace; onChange: () =>
           {open.description && <p>{open.description}</p>}
           {open.body && <div className="ll-lesson-body">{open.body}</div>}
           <div className="ll-modal-actions">
-            {open.url && !open.youtubeVideoId && (
+            {open.url && !open.youtubeVideoId && previewKind({ name: open.fileName, type: open.mimeType }) !== 'pdf' && (
               <ResourceButton url={open.url} fileName={open.fileName} className="ll-btn primary">
                 Open {open.fileName ? open.fileName : 'resource'} ↗
               </ResourceButton>
