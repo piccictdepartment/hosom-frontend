@@ -11,8 +11,6 @@ import { Label } from '@/components/ui/label';
 import './login-form.css';
 
 const seededTestAccounts = [
-  { label: 'Student (Thoko Banda)', email: 'thoko.banda@student.hosom.edu' },
-  { label: 'Lecturer (Dr. Daniel Phiri)', email: 'lecturer1@hosom.edu' },
   { label: 'Secretariat (Mary Tembo)', email: 'secretariat@hosom.edu' },
   { label: 'Head of Programs (Ruth Mbewe)', email: 'headofprograms@hosom.edu' },
   { label: 'System Admin (Alex Mercer)', email: 'sysadmin@hosom.edu' },
