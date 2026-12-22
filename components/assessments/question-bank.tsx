@@ -17,7 +17,7 @@ import {
   type Difficulty,
   type QuestionType,
 } from '@/lib/assessments-api';
-import { LETTERS, QuestionEditor, bankInputOf, blankQuestion, newKey, questionProblems, type QuestionDraft } from './question-editor';
+import { LETTERS, QuestionEditor, bankInputOf, blankQuestion, defaultAnswerLines, newKey, questionProblems, type QuestionDraft } from './question-editor';
 
 type Course = { id: string; code: string; title: string };
 
@@ -222,6 +222,7 @@ export function QuestionBankWorkspace({ courses, onUseInPaper }: { courses: Cour
         marks: String(item.marks),
         explanation: item.explanation ?? '',
         answerGuide: item.answerGuide ?? '',
+        answerLines: item.type === 'STRUCTURED' ? String(item.answerLines ?? defaultAnswerLines(item.marks)) : '',
         choices: (item.choices ?? []).map((choice) => ({ key: newKey(), text: choice.text, isCorrect: choice.isCorrect })),
       },
     });

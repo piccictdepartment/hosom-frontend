@@ -479,7 +479,8 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
             <div className="aq-written">
               <textarea
                 key={question.id}
-                rows={12}
+                rows={question.answerLines && question.answerLines >= 2 ? question.answerLines : 12}
+                style={{ minHeight: `${(question.answerLines && question.answerLines >= 2 ? question.answerLines : 12) * 24}px` }}
                 value={texts[question.id] ?? ''}
                 maxLength={20000}
                 aria-label={`Your answer to question ${index + 1}`}

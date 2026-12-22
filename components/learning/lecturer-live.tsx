@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { LiveLecturerAssessments } from '@/components/assessments/staff-assessments';
+import { SchemeCoverage } from '@/components/grading/scheme-coverage';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { portalHref } from '@/lib/demo-data';
 import {
@@ -89,15 +90,21 @@ import { createThumbnail, previewKind } from '@/lib/thumbnails';
 // ------------------------------------------------------
 
 const COURSE_KEY = 'hosom:lecturer-course';
+const MEDIA_COURSE_KEY = 'hosom:media-course';
 
-function rememberCourse(courseId: string) {
-  if (typeof window !== 'undefined') window.sessionStorage.setItem(COURSE_KEY, courseId);
+function rememberCourse(courseId: string, key = COURSE_KEY) {
+  if (typeof window !== 'undefined') window.sessionStorage.setItem(key, courseId);
 }
 
-/** The lecturer's assigned courses, with a remembered "current course" across pages. */
-function useMyCourses() {
-  const loader = useLoader(() => listCourseOfferings({ mine: true }));
-  const stored = useStoredValue(COURSE_KEY);
+/** Assigned courses for lecturers, or every course for media, with a remembered current course. */
+function useMyCourses(options: { allCourses?: boolean; storageKey?: string } = {}) {
+  const allCourses = Boolean(options.allCourses);
+  const storageKey = options.storageKey ?? COURSE_KEY;
+  const loader = useLoader(
+    () => listCourseOfferings(allCourses ? {} : { mine: true }),
+    [allCourses],
+  );
+  const stored = useStoredValue(storageKey);
   const [picked, setPicked] = useState('');
   const courses = useMemo(() => loader.data ?? [], [loader.data]);
 
@@ -110,7 +117,7 @@ function useMyCourses() {
 
   const setCourseId = (value: string) => {
     setPicked(value);
-    if (value) rememberCourse(value);
+    if (value) rememberCourse(value, storageKey);
   };
 
   return {
@@ -473,8 +480,18 @@ export function LiveLecturerCourseWorkspace({ courseId, tab }: { courseId: strin
       <section className="ll-course-panel" role="tabpanel" aria-label={COURSE_TABS.find((item) => item.slug === tab)?.label}>
         {tab === 'materials' && <LiveLecturerMaterials key={course.id} scope={course.id} />}
         {tab === 'live-classes' && <LiveLecturerLiveClasses key={course.id} scope={course.id} />}
-        {tab === 'assignments' && <LiveLecturerAssignments key={course.id} scope={course.id} />}
-        {tab === 'quizzes' && <LiveLecturerAssessments key={course.id} scope={course.id} />}
+        {tab === 'assignments' && (
+          <>
+            <SchemeCoverage courseId={course.id} />
+            <LiveLecturerAssignments key={course.id} scope={course.id} />
+          </>
+        )}
+        {tab === 'quizzes' && (
+          <>
+            <SchemeCoverage courseId={course.id} />
+            <LiveLecturerAssessments key={course.id} scope={course.id} />
+          </>
+        )}
         {tab === 'submissions' && <LiveLecturerMarking key={course.id} section="Submissions" scope={course.id} />}
         {tab === 'students' && <LiveLecturerStudents key={course.id} scope={course.id} />}
       </section>
@@ -502,8 +519,13 @@ async function attachPreview(materialId: string, file: Blob, name: string | null
 const needsPreview = (row: Material) =>
   !row.thumbnailKey && isStoredFile(row.url) && Boolean(previewKind({ name: row.fileName, type: row.mimeType }));
 
-export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
-  const my = useMyCourses();
+export function LiveLecturerMaterials({
+  scope,
+  audience = 'lecturer',
+  heading = 'Materials',
+}: CourseScope & { audience?: 'lecturer' | 'media'; heading?: string } = {}) {
+  const media = audience === 'media';
+  const my = useMyCourses(media ? { allCourses: true, storageKey: MEDIA_COURSE_KEY } : undefined);
   const courseId = scope ?? my.courseId;
   const materials = useLoader(() => (courseId ? listCourseMaterials(courseId) : Promise.resolve([])), [courseId]);
   const units = useLoader(() => (courseId ? listCourseUnits(courseId) : Promise.resolve([])), [courseId]);
@@ -637,19 +659,38 @@ export function LiveLecturerMaterials({ scope }: CourseScope = {}) {
 
   return (
     <div className={scope ? 'll-tab-body' : 'lp-page'}>
-      {!scope && <h1>Materials</h1>}
+      {!scope && <h1>{heading}</h1>}
       {!scope && <section className="lm-hero">
         <div>
-          <span>LECTURER / COURSE STUDIO</span>
-          <h2>Give every lesson the right resources.</h2>
-          <p>Upload files, organise units and publish a clear learning path for enrolled students.</p>
+          <span>{media ? 'MEDIA / COURSE RESOURCES' : 'LECTURER / COURSE STUDIO'}</span>
+          <h2>{media ? 'Add learning materials to every course.' : 'Give every lesson the right resources.'}</h2>
+          <p>
+            {media
+              ? 'Choose a course, upload files or YouTube lessons, organise units and publish resources for enrolled students.'
+              : 'Upload files, organise units and publish a clear learning path for enrolled students.'}
+          </p>
         </div>
-        {my.courses.length > 0 && <CourseSelect courses={my.courses} value={courseId} onChange={my.setCourseId} label="Assigned course" />}
+        {my.courses.length > 0 && (
+          <CourseSelect
+            courses={my.courses}
+            value={courseId}
+            onChange={my.setCourseId}
+            label={media ? 'Course' : 'Assigned course'}
+          />
+        )}
       </section>}
       {my.loading ? (
-        <LoadingState label="Loading your courses…" />
+        <LoadingState label="Loading courses…" />
+      ) : my.error ? (
+        <Banner error={my.error} />
       ) : !my.courses.length ? (
-        <NoCourses />
+        media ? (
+          <EmptyState title="No courses available yet">
+            Courses appear here once they are set up. Then you can add and publish materials for enrolled students.
+          </EmptyState>
+        ) : (
+          <NoCourses />
+        )
       ) : (
         <>
           <LecturerStats
@@ -1674,6 +1715,12 @@ export function LiveLecturerAssignments({ scope }: CourseScope = {}) {
           ['Submissions received', rows.reduce((sum, row) => sum + (row._count?.submissions ?? 0), 0)],
         ]}
       />
+      {!scope &&
+        (course ? (
+          <SchemeCoverage courseId={course} compact />
+        ) : (
+          <p className="lp-muted">Pick a course to see how assignments count towards its grading scheme.</p>
+        ))}
       <Banner notice={action.notice} error={action.error || assignments.error} onClear={() => { action.setNotice(''); action.setError(''); }} />
       <div className="lp-list-toolbar">
         <div className="lp-tabs">

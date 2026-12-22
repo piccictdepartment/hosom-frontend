@@ -57,6 +57,7 @@ import {
   saveBankItems,
 } from '@/lib/assessments-api';
 import './assessments.css';
+import { SchemeCoverage } from '@/components/grading/scheme-coverage';
 import { printPaper } from './paper-print';
 import { BankPicker, QuestionBankWorkspace } from './question-bank';
 import { MarkScriptsDialog } from './mark-scripts';
@@ -65,6 +66,7 @@ import {
   QuestionEditor,
   bankInputOf,
   blankQuestion,
+  defaultAnswerLines,
   draftOfBankItem,
   newKey,
   questionProblems,
@@ -131,14 +133,17 @@ function PreviewQuestion({ question }: { question: AssessmentDetail['questions']
       </div>
       <p className="aq-question-text">{question.text}</p>
       {question.type === 'STRUCTURED' ? (
-        question.answerGuide ? (
-          <div className="aq-guide">
-            <b>Marking guide</b>
-            <p>{question.answerGuide}</p>
-          </div>
-        ) : (
-          <p className="lp-muted">Students write their answer. No marking guide given.</p>
-        )
+        <>
+          <p className="lp-muted">Students write their answer in {question.answerLines ?? defaultAnswerLines(question.marks)} lines.</p>
+          {question.answerGuide ? (
+            <div className="aq-guide">
+              <b>Marking guide</b>
+              <p>{question.answerGuide}</p>
+            </div>
+          ) : (
+            <p className="lp-muted">No marking guide given.</p>
+          )}
+        </>
       ) : (
         <ul>
           {question.choices.map((choice, index) => (
@@ -550,6 +555,7 @@ function draftFrom(paper: AssessmentDetail): PaperDraft {
       marks: String(question.marks),
       explanation: question.explanation ?? '',
       answerGuide: question.answerGuide ?? '',
+      answerLines: question.type === 'STRUCTURED' ? String(question.answerLines ?? defaultAnswerLines(question.marks)) : '',
       choices: question.choices.map((choice) => ({ key: choice.id, text: choice.text, isCorrect: choice.isCorrect })),
     })),
   };
@@ -595,6 +601,7 @@ function toInput(draft: PaperDraft): AssessmentInput {
         marks: Math.round(Number(question.marks) * 2) / 2,
         explanation: question.explanation.trim() || null,
         answerGuide: question.type === 'STRUCTURED' ? question.answerGuide.trim() || null : null,
+        answerLines: question.type === 'STRUCTURED' ? Number(question.answerLines) || null : null,
         choices: question.type === 'MCQ' ? question.choices.map((choice) => ({ text: choice.text.trim(), isCorrect: choice.isCorrect })) : [],
       };
     }),
@@ -661,7 +668,7 @@ export function parseQuestions(text: string) {
       if (choices.filter((choice) => choice.isCorrect).length !== 1) {
         problems.push(`Question "${head.slice(0, 40)}" needs exactly one correct answer. Pick it after importing.`);
       }
-      questions.push({ key: newKey(), type: 'MCQ', sectionKey: null, text: head, marks, explanation, answerGuide: '', choices: choices.slice(0, 8) });
+      questions.push({ key: newKey(), type: 'MCQ', sectionKey: null, text: head, marks, explanation, answerGuide: '', answerLines: '', choices: choices.slice(0, 8) });
     });
   return { questions, problems };
 }
@@ -1276,6 +1283,12 @@ export function LiveLecturerAssessments({ scope }: { scope?: string } = {}) {
           ['Open now', counts.open],
         ]}
       />
+      {!scope &&
+        (course ? (
+          <SchemeCoverage courseId={course} compact />
+        ) : (
+          <p className="lp-muted">Pick a course to see how quizzes and exams count towards its grading scheme.</p>
+        ))}
       <Banner
         notice={action.notice}
         error={action.error || papers.error || courses.error}

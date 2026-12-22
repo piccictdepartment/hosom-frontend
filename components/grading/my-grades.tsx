@@ -93,6 +93,11 @@ function CourseCard({ row }: { row: MyCourseGrade }) {
         </div>
       </header>
       <WeightBar weights={row.scheme} />
+      {GRADE_COMPONENTS.some((component) => row.components[component].weight > 0 && !row.components[component].items.length) && (
+        <p className="gr-warn">
+          Some parts of this course&apos;s scheme have no work yet. Your mark is a running mark until every part has been assessed.
+        </p>
+      )}
       <div className="gr-my-parts">
         {GRADE_COMPONENTS.map((component) => {
           const part = row.components[component];

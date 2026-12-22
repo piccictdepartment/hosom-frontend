@@ -184,18 +184,23 @@ function ResultsTab({ row, record }: { row: RecordCourse; record: StudentYearRec
         </div>
         <div className="yr-components">
           {[
-            ['Assignments', result.assignments],
-            ['Quizzes & exams', result.assessments],
-          ].map(([label, part]) => {
+            ['Assignments', result.assignments, result.scheme?.assignmentsWeight],
+            ['Quizzes', result.quizzes ?? null, result.scheme?.quizzesWeight],
+            ['Exams', result.exams ?? null, result.scheme?.examsWeight],
+          ].map(([label, part, weight]) => {
             const value = part as RecordCourse['result']['assignments'];
+            if (weight === 0) return null;
             return (
               <div key={label as string} className={`yr-component ${tone(value?.percent)}`}>
-                <span>{label as string}</span>
+                <span>
+                  {label as string}
+                  {typeof weight === 'number' ? ` · ${weight}%` : ''}
+                </span>
                 <strong>{value ? pct(value.percent) : '—'}</strong>
                 <div className="yr-meter-bar" aria-hidden="true">
                   <span style={{ width: `${value?.percent ?? 0}%` }} />
                 </div>
-                <small>{value ? plural(value.count, 'item') : 'Nothing marked'}</small>
+                <small>{value ? plural(value.count, 'item') : 'Nothing marked yet'}</small>
               </div>
             );
           })}
@@ -233,11 +238,11 @@ function ResultsTab({ row, record }: { row: RecordCourse; record: StudentYearRec
         <p className="yr-footnote">
           {result.pendingItems > 0 && `${plural(result.pendingItems, 'item')} awaiting marks. `}
           {result.outstandingItems > 0 && `${plural(result.outstandingItems, 'item')} still open. `}
-          The overall mark adds up every marked item by its marks; missed deadlines count as zero.
+          The overall mark follows this course&apos;s grading scheme: assignments, quizzes and exams are averaged in their own parts, then weighted. Missed deadlines count as zero.
         </p>
       )}
       <p className="yr-footnote">
-        Grades (indicative): {record.gradeBands.map((band) => `${band.grade} ${band.min}%+`).join(' · ')}. Pass mark {record.passMark}%.
+        Grades: {record.gradeBands.map((band) => `${band.grade} ${band.min}%+`).join(' · ')}. Pass mark {record.passMark}%.
       </p>
     </div>
   );
@@ -493,7 +498,7 @@ function PrintableStatement({ record }: { record: StudentYearRecord }) {
         </table>
       ))}
       <p>
-        Grades are indicative ({record.gradeBands.map((band) => `${band.grade} ${band.min}%+`).join(', ')}) and are not an official transcript.
+        Grades follow the year&apos;s scheme ({record.gradeBands.map((band) => `${band.grade} ${band.min}%+`).join(', ')}). Pass mark {record.passMark}%.
       </p>
     </div>
   );

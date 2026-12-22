@@ -433,7 +433,11 @@ export interface RecordCourse {
     gradedItems: number;
     pendingItems: number;
     outstandingItems: number;
-    assignments: { percent: number; count: number } | null;
+    complete?: boolean;
+    scheme?: { source: string; assignmentsWeight: number; quizzesWeight: number; examsWeight: number; passMark: number };
+    assignments: { percent: number; count: number; weight?: number } | null;
+    quizzes?: { percent: number; count: number; weight?: number } | null;
+    exams?: { percent: number; count: number; weight?: number } | null;
     assessments: { percent: number; count: number } | null;
     attendance: { attended: number; held: number; rate: number } | null;
     materials: { completed: number; total: number };

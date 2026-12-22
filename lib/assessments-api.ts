@@ -67,6 +67,8 @@ export interface QuestionInput {
   marks: number;
   explanation?: string | null;
   answerGuide?: string | null;
+  /** Structured questions: lines given for the written answer. */
+  answerLines?: number | null;
   choices: ChoiceInput[];
 }
 
@@ -145,6 +147,7 @@ export interface StaffQuestion {
   marks: number;
   explanation: string | null;
   answerGuide: string | null;
+  answerLines: number | null;
   choices: { id: string; order: number; text: string; isCorrect: boolean }[];
 }
 
@@ -296,6 +299,7 @@ export interface BankItemInput {
   marks: number;
   explanation?: string | null;
   answerGuide?: string | null;
+  answerLines?: number | null;
   choices: ChoiceInput[];
   topic?: string | null;
   difficulty?: Difficulty | null;
@@ -368,6 +372,7 @@ export interface AttemptQuestion {
   type: QuestionType;
   text: string;
   marks: number;
+  answerLines?: number | null;
   selectedChoiceId: string | null;
   textAnswer: string | null;
   feedback?: string | null;
