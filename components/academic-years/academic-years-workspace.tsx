@@ -858,6 +858,12 @@ export function AcademicYearsWorkspace({ yearId, assignmentId, basePath }: { yea
               </div>
 
               {selected.description && <p className="ay-description">{selected.description}</p>}
+              {canManage && (
+                <p className="ay-description">
+                  Create this year&apos;s grading scheme so assignments, quizzes and exams add up to 100%.{' '}
+                  <Link href="/portal/head-of-programs/grading">Open grading scheme →</Link>
+                </p>
+              )}
               <YearTimeline year={selected} now={now} />
               {(selected.state === 'PLANNING' || selected.state === 'PAUSED') && <Readiness year={selected} />}
               {selected.state === 'CLOSED' && (

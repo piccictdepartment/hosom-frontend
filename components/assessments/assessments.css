@@ -218,10 +218,13 @@
 .aq-question-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .aq-q-editor { display: grid; gap: 8px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
 .aq-q-editor.invalid { border-color: #f87171; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.15); }
-.aq-q-top { display: flex; align-items: center; gap: 12px; }
+.aq-q-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .aq-q-top > strong { color: #1e3a5f; }
 .aq-builder .aq-marks { display: flex; align-items: center; gap: 6px; font-weight: 500; color: #64748b; }
 .aq-builder .aq-marks input { width: 72px !important; padding: 5px 8px !important; }
+.aq-line-preview { display: grid; gap: 0; margin: 0; padding: 8px 10px; border: 1px dashed #cbd5e1; border-radius: 10px; background: #f8fafc; }
+.aq-line-preview span { display: block; height: 18px; border-bottom: 1px dotted #94a3b8; }
+.aq-line-preview small { color: #64748b; font-size: 12px; padding-top: 4px; }
 .aq-q-tools { display: flex; gap: 4px; margin-left: auto; }
 .aq-q-tools button { width: 30px; height: 30px; border: 1px solid #e2e8f0; border-radius: 7px; background: #fff; cursor: pointer; color: #475569; }
 .aq-q-tools button:hover:not(:disabled) { background: #f1f5f9; }
@@ -628,7 +631,7 @@
 .aq-room-section { padding: 8px 12px; border-radius: 8px; background: #eef2ff; color: #312e81; font-size: 13px; }
 .aq-room-section p { margin: 4px 0 0; font-style: italic; }
 .aq-written { display: grid; gap: 6px; }
-.aq-written textarea { width: 100%; min-height: 220px; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 12px; font: inherit; font-size: 15px; line-height: 1.6; resize: vertical; }
+.aq-written textarea { width: 100%; min-height: 72px; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 12px; font: inherit; font-size: 15px; line-height: 1.6; resize: vertical; }
 .aq-written textarea:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15); }
 .aq-written small { color: #64748b; font-size: 12px; }
 .aq-rv-written, .aq-rv-feedback { padding: 10px 12px; border-radius: 10px; font-size: 14px; }

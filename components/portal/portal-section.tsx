@@ -214,6 +214,16 @@ export function PortalSection({
     return <DemoSwitch demo={<LecturerMaterials />} live={<LiveLecturerMaterials />} />;
   }
 
+  // Media officers add and publish course materials with the same studio lecturers use.
+  if (role === 'media' && (section === 'Course Materials' || section === 'Media Library')) {
+    return (
+      <DemoSwitch
+        demo={<ManagementContent role={role} section={section} />}
+        live={<LiveLecturerMaterials audience="media" heading={section} />}
+      />
+    );
+  }
+
   if (role === 'lecturer' && section === 'Live Classes') {
     return <DemoSwitch demo={<LecturerLiveClasses />} live={<LiveLecturerLiveClasses />} />;
   }
@@ -252,7 +262,12 @@ export function PortalSection({
   }
 
   if (role === 'head-of-programs' && section === 'Grading') {
-    return <GradingSettings />;
+    return (
+      <DemoSwitch
+        demo={<EmptyState title="Grading needs a signed-in account">Sign in as the Head of Programs to create the year&apos;s grading scheme.</EmptyState>}
+        live={<GradingSettings />}
+      />
+    );
   }
 
   if (

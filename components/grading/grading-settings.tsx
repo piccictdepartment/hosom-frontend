@@ -10,8 +10,11 @@ import {
   GRADE_COMPONENTS,
   getGradingSettings,
   resetCourseScheme,
+  resetTermScheme,
   saveCourseScheme,
   saveSchoolScheme,
+  saveTermScheme,
+  saveYearScheme,
   weightOf,
   type GradeBand,
   type GradeComponent,
@@ -97,9 +100,18 @@ function weightProblems(draft: WeightDraft, passMark: string) {
 }
 
 export function GradingSettings() {
-  const settings = useLoader(getGradingSettings);
+  const [yearId, setYearId] = useState('');
+  const settings = useLoader(() => getGradingSettings(yearId || undefined), [yearId]);
   const data = settings.data;
-  return data ? <SettingsBody key={data.school.updatedAt ?? 'default'} data={data} reload={() => void settings.reload()} /> : (
+  return data ? (
+    <SettingsBody
+      key={`${data.year?.id ?? 'school'}:${data.year?.scheme.updatedAt ?? data.school.updatedAt ?? 'default'}`}
+      data={data}
+      yearId={yearId || data.year?.id || ''}
+      onYear={setYearId}
+      reload={() => void settings.reload()}
+    />
+  ) : (
     <div className="lp-page">
       <h1>Grading</h1>
       {settings.error ? <Banner error={settings.error} /> : <LoadingState label="Loading grading settings…" />}
@@ -107,7 +119,7 @@ export function GradingSettings() {
   );
 }
 
-type Tab = 'weights' | 'grades' | 'courses';
+type Tab = 'weights' | 'grades' | 'semesters' | 'courses';
 type BandDraft = { grade: string; min: string; label: string };
 
 const PART_COPY: Record<GradeComponent, { icon: string; title: string; copy: string }> = {
@@ -131,15 +143,27 @@ function scaleOf(bands: BandDraft[]) {
   }));
 }
 
-function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) {
+function SettingsBody({
+  data,
+  yearId,
+  onYear,
+  reload,
+}: {
+  data: Settings;
+  yearId: string;
+  onYear: (yearId: string) => void;
+  reload: () => void;
+}) {
   const school = data.school;
+  const year = data.year;
+  const policy = year?.scheme ?? school;
   const action = useAction();
   const { confirm, dialog } = useConfirm();
   const [tab, setTab] = useState<Tab>('weights');
-  const [draft, setDraft] = useState<WeightDraft>(() => draftOf(school));
-  const [passMark, setPassMark] = useState(String(school.passMark));
-  const [bands, setBands] = useState<BandDraft[]>(() => school.bands.map((band) => ({ grade: band.grade, min: String(band.min), label: band.label })));
-  const [notes, setNotes] = useState(school.notes ?? '');
+  const [draft, setDraft] = useState<WeightDraft>(() => draftOf(policy));
+  const [passMark, setPassMark] = useState(String(policy.passMark));
+  const [bands, setBands] = useState<BandDraft[]>(() => policy.bands.map((band) => ({ grade: band.grade, min: String(band.min), label: band.label })));
+  const [notes, setNotes] = useState(policy.notes ?? '');
   const [showErrors, setShowErrors] = useState(false);
   const [editing, setEditing] = useState<Settings['courses'][number] | null>(null);
   const [query, setQuery] = useState('');
@@ -162,10 +186,10 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
   }, [bands]);
   const problems = [...weightProblems(draft, passMark), ...bandProblems];
   const dirty =
-    JSON.stringify(weightsOf(draft)) !== JSON.stringify({ assignmentsWeight: school.assignmentsWeight, quizzesWeight: school.quizzesWeight, examsWeight: school.examsWeight }) ||
-    numberOf(passMark) !== school.passMark ||
-    notes !== (school.notes ?? '') ||
-    JSON.stringify(bands.map((band) => [band.grade, numberOf(band.min), band.label])) !== JSON.stringify(school.bands.map((band) => [band.grade, band.min, band.label]));
+    JSON.stringify(weightsOf(draft)) !== JSON.stringify({ assignmentsWeight: policy.assignmentsWeight, quizzesWeight: policy.quizzesWeight, examsWeight: policy.examsWeight }) ||
+    numberOf(passMark) !== policy.passMark ||
+    notes !== (policy.notes ?? '') ||
+    JSON.stringify(bands.map((band) => [band.grade, numberOf(band.min), band.label])) !== JSON.stringify(policy.bands.map((band) => [band.grade, band.min, band.label]));
 
   const custom = data.courses.filter((row) => row.override);
   const shown = data.courses.filter(
@@ -186,10 +210,10 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
     setBands(bands.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
   function undo() {
-    setDraft(draftOf(school));
-    setPassMark(String(school.passMark));
-    setNotes(school.notes ?? '');
-    setBands(school.bands.map((band) => ({ grade: band.grade, min: String(band.min), label: band.label })));
+    setDraft(draftOf(policy));
+    setPassMark(String(policy.passMark));
+    setNotes(policy.notes ?? '');
+    setBands(policy.bands.map((band) => ({ grade: band.grade, min: String(band.min), label: band.label })));
     setShowErrors(false);
   }
   async function saveSchool() {
@@ -197,23 +221,24 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
       setShowErrors(true);
       return;
     }
+    const payload = {
+      ...weightsOf(draft),
+      passMark: numberOf(passMark),
+      notes: notes.trim() || null,
+      bands: bands.map((band): GradeBand => ({ grade: band.grade.trim(), min: numberOf(band.min), label: band.label.trim() || band.grade.trim() })),
+    };
     const ok = await action.run(
-      () =>
-        saveSchoolScheme({
-          ...weightsOf(draft),
-          passMark: numberOf(passMark),
-          notes: notes.trim() || null,
-          bands: bands.map((band): GradeBand => ({ grade: band.grade.trim(), min: numberOf(band.min), label: band.label.trim() || band.grade.trim() })),
-        }),
-      'Grading settings saved. Lecturers have been told about the change.',
+      () => (year ? saveYearScheme(year.id, payload) : saveSchoolScheme(payload)),
+      year ? `${year.name} grading scheme saved. Lecturers have been told about the change.` : 'Fallback grading settings saved.',
     );
     if (ok) reload();
   }
 
   const tabs: [Tab, string, string][] = [
-    ['weights', 'Mark weighting', `${splitLabel(school)}`],
-    ['grades', 'Grades & pass mark', `${school.bands.length} grades · pass ${school.passMark}%`],
-    ['courses', 'Course splits', custom.length ? `${custom.length} customised` : 'All on default'],
+    ['weights', 'Mark weighting', `${splitLabel(policy)}`],
+    ['grades', 'Grades & pass mark', `${policy.bands.length} grades · pass ${policy.passMark}%`],
+    ...(year ? ([['semesters', 'Semesters', year.terms.some((term) => term.schemeSaved) ? 'Some semesters differ' : 'All use the year scheme']] as [Tab, string, string][]) : []),
+    ['courses', 'Course splits', custom.length ? `${custom.length} customised` : year?.terms.some((term) => term.schemeSaved) ? 'Follow year or semester' : 'All on the year scheme'],
   ];
 
   return (
@@ -222,19 +247,36 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
         <div>
           <span className="gr-eyebrow">Academic setup · Assessment policy</span>
           <h1>Grading</h1>
-          <p>Decide how assignments, quizzes and exams make up every student&apos;s final mark, which grade each mark earns, and which courses are assessed differently.</p>
+          <p>
+            Create the grading scheme for an academic year. Assignments, quizzes and exams share 100%. Lecturers then add the tests that fill each part, and the overall mark
+            follows the scheme.
+          </p>
+          {data.years.length > 0 && (
+            <label className="gr-year-pick">
+              Academic year
+              <select aria-label="Academic year" value={yearId} onChange={(event) => onYear(event.target.value)}>
+                {data.years.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.isActive ? ' · current' : ''}
+                    {item.schemeSaved ? '' : ' · scheme not saved'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
-        <div className={`gr-saved${school.updatedAt ? '' : ' fresh'}`}>
+        <div className={`gr-saved${year?.schemeSaved || (!year && school.saved) ? '' : ' fresh'}`}>
           <i aria-hidden />
-          {school.updatedAt ? (
+          {year?.schemeSaved ? (
             <span>
-              Saved policy
-              <small>Last changed {formatDateTime(school.updatedAt)}</small>
+              {year.name} scheme saved
+              <small>Last changed {year.scheme.updatedAt ? formatDateTime(year.scheme.updatedAt) : 'just now'}</small>
             </span>
           ) : (
             <span>
-              Starting values
-              <small>Not saved yet. Review and save to make it official.</small>
+              {year ? `${year.name} scheme not saved` : 'Starting values'}
+              <small>Review the split and save it so lecturers know what to assess.</small>
             </span>
           )}
         </div>
@@ -252,22 +294,22 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
       <section className="gr-summary" aria-label="Current policy">
         <div className="gr-tile wide">
           <span>Final mark</span>
-          <WeightBar weights={school} />
+          <WeightBar weights={policy} />
         </div>
         <div className="gr-tile">
           <span>Pass mark</span>
-          <strong>{school.passMark}%</strong>
+          <strong>{policy.passMark}%</strong>
           <small>or above passes</small>
         </div>
         <div className="gr-tile">
           <span>Grade scale</span>
-          <strong>{school.bands.map((band) => band.grade).join(' ')}</strong>
-          <small>{school.bands.length} grades</small>
+          <strong>{policy.bands.map((band) => band.grade).join(' ')}</strong>
+          <small>{policy.bands.length} grades</small>
         </div>
         <div className="gr-tile">
           <span>Courses</span>
           <strong>{data.courses.length}</strong>
-          <small>{custom.length ? `${custom.length} with own split` : 'all on the default'}</small>
+          <small>{custom.length ? `${custom.length} with own split` : year?.terms.some((term) => term.schemeSaved) ? 'follow year or semester' : 'all on the default'}</small>
         </div>
       </section>
 
@@ -289,7 +331,7 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
             <header className="gr-card-head">
               <div>
                 <h2>Share 100% between the three parts</h2>
-                <p>Used by every course that has no split of its own.</p>
+                <p>Used by every course in {year?.name ?? 'the school'} that has no split of its own. A series of assignments, quizzes or exams shares that part&apos;s weight.</p>
               </div>
               <div className={`gr-total-pill${Math.abs(total - 100) < 0.001 ? ' ok' : ' bad'}`} aria-live="polite">
                 <strong>{round1(total)}%</strong>
@@ -482,6 +524,31 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
         </>
       )}
 
+      {tab === 'semesters' && year && (
+        <section className="gr-card">
+          <header className="gr-card-head">
+            <div>
+              <h2>Semester schemes</h2>
+              <p>Most semesters use the {year.name} scheme. Give a semester its own split only when it is assessed differently.</p>
+            </div>
+          </header>
+          <div className="gr-terms">
+            {year.terms.map((term) => (
+              <TermSchemeCard
+                key={term.id}
+                yearId={year.id}
+                term={term}
+                yearScheme={policy}
+                onSaved={(message) => {
+                  action.setNotice(message);
+                  reload();
+                }}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {tab === 'courses' && (
         <section className="gr-card gr-flush">
           <header className="gr-card-head">
@@ -489,8 +556,10 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
               <h2>Course splits</h2>
               <p>
                 {custom.length
-                  ? `${custom.length} course${custom.length === 1 ? ' has its' : 's have their'} own split. All others use the school default (${splitLabel(school)}).`
-                  : `Every course uses the school default (${splitLabel(school)}). Customise a course that is assessed differently, e.g. a practical course with no exam.`}
+                  ? `${custom.length} course${custom.length === 1 ? ' has its' : 's have their'} own split. All others follow the ${year?.name ?? 'year'} scheme, or their semester if that semester has its own split.`
+                  : year?.terms.some((term) => term.schemeSaved)
+                    ? `Courses follow the ${year.name} scheme (${splitLabel(policy)}) unless their semester has its own split. Customise a course that is assessed differently, e.g. a practical course with no exam.`
+                    : `Every course uses the ${year?.name ?? 'year'} scheme (${splitLabel(policy)}). Customise a course that is assessed differently, e.g. a practical course with no exam.`}
               </p>
             </div>
             <div className="gr-tools">
@@ -501,26 +570,40 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
             </div>
           </header>
           {shown.length ? (
-            <LecturerTable headings={['Course', 'Programme', 'Split (Assignments / Quizzes / Exams)', 'Pass mark', 'Action']}>
+            <LecturerTable headings={['Course', 'Semester', 'Split (Assignments / Quizzes / Exams)', 'Still to set', 'Action']}>
               {shown.map((row) => {
-                const weights = row.override ?? school;
+                const weights = row.applied ?? row.override ?? policy;
+                const missing = row.coverage?.missing ?? [];
+                const source = row.override ? 'COURSE' : row.applied?.source ?? 'YEAR';
                 return (
                   <tr key={row.course.id} className={row.override ? 'gr-custom' : ''}>
                     <td>
                       <strong>{row.course.code}</strong>
                       <small>{row.course.title}</small>
                     </td>
-                    <td>{row.course.program?.code ?? <span className="lp-muted">Shared</span>}</td>
+                    <td>{row.term?.semester ?? <span className="lp-muted">Not placed</span>}</td>
                     <td>
                       <div className="gr-split-cell">
                         <WeightBar weights={weights} compact />
                         <small>
-                          {row.override ? <span className="gr-tag own">Own split</span> : <span className="gr-tag">School default</span>}
+                          {source === 'COURSE' ? (
+                            <span className="gr-tag own">Own split</span>
+                          ) : source === 'TERM' ? (
+                            <span className="gr-tag own">{row.term?.semester ?? 'Semester'} scheme</span>
+                          ) : (
+                            <span className="gr-tag">{year?.name ?? 'Year'} scheme</span>
+                          )}
                           {row.override?.updatedBy ? ` set by ${row.override.updatedBy}` : ''}
                         </small>
                       </div>
                     </td>
-                    <td>{weights.passMark}%</td>
+                    <td>
+                      {missing.length ? (
+                        <span className="gr-missing">{missing.map((component) => COMPONENT_LABELS[component]).join(', ')}</span>
+                      ) : (
+                        <span className="lp-muted">Ready</span>
+                      )}
+                    </td>
                     <td>
                       <div className="gr-actions">
                         <button type="button" className="lp-outline" onClick={() => setEditing(row)}>
@@ -533,10 +616,19 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
                             onClick={() =>
                               confirm({
                                 title: `Reset ${row.course.code}?`,
-                                body: <p>{row.course.code} will go back to the school default ({splitLabel(school)}, pass mark {school.passMark}%).</p>,
+                                body: (
+                                  <p>
+                                    {(() => {
+                                      const termScheme = year?.terms.find((term) => term.id === row.term?.id);
+                                      const fallback = termScheme?.scheme ?? policy;
+                                      const label = termScheme?.schemeSaved ? `${row.term?.semester ?? 'semester'} scheme` : `${year?.name ?? 'year'} scheme`;
+                                      return `${row.course.code} will go back to the ${label} (${splitLabel(fallback)}, pass mark ${fallback.passMark}%).`;
+                                    })()}
+                                  </p>
+                                ),
                                 confirmLabel: 'Reset to default',
                                 onConfirm: async () => {
-                                  if (await action.run(() => resetCourseScheme(row.course.id), `${row.course.code} now uses the school default.`)) reload();
+                                  if (await action.run(() => resetCourseScheme(row.course.id, year?.id), `${row.course.code} now follows the semester or year scheme.`)) reload();
                                 },
                               })
                             }
@@ -561,10 +653,10 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
         deadline passes. Until every part is assessed, students and lecturers see a running mark based on the parts done so far.
       </LecturerNote>
 
-      {(dirty || (showErrors && problems.length > 0)) && (
+      {(dirty || (year && !year.schemeSaved) || (!year && !school.saved) || (showErrors && problems.length > 0)) && (
         <div className="gr-savebar" role="region" aria-label="Unsaved changes">
           <div>
-            <strong>Unsaved changes to the school default</strong>
+            <strong>{year ? `Unsaved changes to the ${year.name} scheme` : 'Unsaved changes to the fallback scheme'}</strong>
             {showErrors && problems.length > 0 ? (
               <ul>
                 {problems.map((problem) => (
@@ -578,8 +670,8 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
           <button type="button" className="lp-outline" disabled={!dirty} onClick={undo}>
             Undo
           </button>
-          <button type="button" className="lp-primary" disabled={action.busy || !dirty} onClick={() => void saveSchool()}>
-            {action.busy ? 'Saving…' : 'Save school default'}
+          <button type="button" className="lp-primary" disabled={action.busy || (!dirty && Boolean(year?.schemeSaved))} onClick={() => void saveSchool()}>
+            {action.busy ? 'Saving…' : year ? `Save ${year.name} scheme` : 'Save fallback scheme'}
           </button>
         </div>
       )}
@@ -587,7 +679,8 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
       {editing && (
         <CourseSplitDialog
           row={editing}
-          school={school}
+          school={policy}
+          yearId={year?.id}
           onClose={() => setEditing(null)}
           onSaved={(message) => {
             setEditing(null);
@@ -601,18 +694,106 @@ function SettingsBody({ data, reload }: { data: Settings; reload: () => void }) 
   );
 }
 
+function TermSchemeCard({
+  yearId,
+  term,
+  yearScheme,
+  onSaved,
+}: {
+  yearId: string;
+  term: NonNullable<Settings['year']>['terms'][number];
+  yearScheme: Weights & { passMark: number };
+  onSaved: (message: string) => void;
+}) {
+  const start = term.scheme ?? yearScheme;
+  const [draft, setDraft] = useState<WeightDraft>(() => draftOf(start));
+  const [passMark, setPassMark] = useState(String(start.passMark));
+  const [open, setOpen] = useState(false);
+  const action = useAction();
+  const problems = weightProblems(draft, passMark);
+  const weights = weightsOf(draft);
+
+  return (
+    <article className={`gr-term${term.schemeSaved ? ' own' : ''}`}>
+      <header>
+        <div>
+          <strong>{term.semester}</strong>
+          <small>{term.name}</small>
+        </div>
+        <WeightBar weights={term.scheme ?? yearScheme} compact />
+      </header>
+      <p>{term.schemeSaved ? 'This semester has its own split.' : 'Uses the year scheme.'}</p>
+      <div className="gr-actions">
+        <button type="button" className="lp-outline" onClick={() => setOpen(!open)}>
+          {open ? 'Close' : term.schemeSaved ? 'Edit semester split' : 'Give this semester its own split'}
+        </button>
+        {term.schemeSaved && (
+          <button
+            type="button"
+            className="lp-link"
+            onClick={() =>
+              void action.run(() => resetTermScheme(yearId, term.id), `${term.semester} now uses the year scheme.`).then((ok) => {
+                if (ok) onSaved(`${term.semester} now uses the year scheme.`);
+              })
+            }
+          >
+            Use year scheme
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="gr-dialog">
+          <WeightInputs draft={draft} onChange={setDraft} />
+          <label className="gr-pass">
+            <span>Pass mark</span>
+            <input type="number" min={0} max={100} value={passMark} onChange={(event) => setPassMark(event.target.value)} />
+            <b>%</b>
+          </label>
+          {problems.length > 0 && (
+            <ul className="gr-problems">
+              {problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          )}
+          <Banner error={action.error} />
+          <button
+            type="button"
+            className="lp-primary"
+            disabled={action.busy || problems.length > 0}
+            onClick={() =>
+              void action
+                .run(() => saveTermScheme(yearId, term.id, { ...weights, passMark: numberOf(passMark), notes: null }), `${term.semester} split saved.`)
+                .then((ok) => {
+                  if (ok) {
+                    setOpen(false);
+                    onSaved(`${term.semester} now counts assignments ${weights.assignmentsWeight}%, quizzes ${weights.quizzesWeight}% and exams ${weights.examsWeight}%.`);
+                  }
+                })
+            }
+          >
+            Save semester split
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
 function CourseSplitDialog({
   row,
   school,
+  yearId,
   onClose,
   onSaved,
 }: {
   row: Settings['courses'][number];
-  school: Settings['school'];
+  school: Weights & { passMark: number };
+  yearId?: string;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const start = row.override ?? school;
+  const start = row.override ?? row.applied ?? school;
   const [draft, setDraft] = useState<WeightDraft>(() => draftOf(start));
   const [passMark, setPassMark] = useState(String(start.passMark));
   const [notes, setNotes] = useState(row.override?.notes ?? '');
@@ -622,7 +803,7 @@ function CourseSplitDialog({
   const weights = weightsOf(draft);
 
   const presets: [string, Weights][] = [
-    ['School default', school],
+    [row.applied?.source === 'TERM' ? 'Semester scheme' : 'Year scheme', row.applied ?? school],
     ['No quizzes', { assignmentsWeight: 40, quizzesWeight: 0, examsWeight: 60 }],
     ['Coursework only', { assignmentsWeight: 70, quizzesWeight: 30, examsWeight: 0 }],
     ['Exam heavy', { assignmentsWeight: 20, quizzesWeight: 10, examsWeight: 70 }],
@@ -633,7 +814,7 @@ function CourseSplitDialog({
       setShowErrors(true);
       return;
     }
-    if (await action.run(() => saveCourseScheme(row.course.id, { ...weights, passMark: numberOf(passMark), notes: notes.trim() || null }))) {
+    if (await action.run(() => saveCourseScheme(row.course.id, { ...weights, passMark: numberOf(passMark), notes: notes.trim() || null }, yearId))) {
       onSaved(`${row.course.code} now counts assignments ${weights.assignmentsWeight}%, quizzes ${weights.quizzesWeight}% and exams ${weights.examsWeight}%. Its students and lecturers were notified.`);
     }
   }
@@ -644,7 +825,9 @@ function CourseSplitDialog({
         <h2>
           {row.course.code} · {row.course.title}
         </h2>
-        <p className="lp-muted">Only this course changes. School default: {splitLabel(school)}.</p>
+        <p className="lp-muted">
+          Only this course changes. {row.applied?.source === 'TERM' ? `${row.term?.semester ?? 'Semester'} scheme` : 'Year scheme'}: {splitLabel(row.applied ?? school)}.
+        </p>
         <div className="gr-presets">
           {presets.map(([label, preset]) => (
             <button key={label} type="button" className="lp-outline" onClick={() => setDraft(draftOf(preset))}>

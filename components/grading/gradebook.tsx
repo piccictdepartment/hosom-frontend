@@ -10,6 +10,7 @@ import {
   COMPONENT_SINGULAR,
   GRADE_COMPONENTS,
   getGradebook,
+  schemeSourceLabel,
   weightOf,
   type ComponentResult,
   type Gradebook as GradebookData,
@@ -17,6 +18,7 @@ import {
   type GradeItem,
 } from '@/lib/grading-api';
 import { WeightBar } from './grading-settings';
+import { SchemeCoverageView } from './scheme-coverage';
 import './grading.css';
 
 const pct = (value: number | null) => (value === null ? '—' : `${value}%`);
@@ -90,14 +92,15 @@ export function GradebookView({ courseId }: { courseId: string }) {
             {data.course.code} · {data.course.title}
           </strong>
           <small>
-            {scheme.source === 'COURSE' ? 'This course has its own split' : 'School default split'} · pass mark {scheme.passMark}% ·{' '}
+            {schemeSourceLabel(scheme)} · pass mark {scheme.passMark}% ·{' '}
             {GRADE_COMPONENTS.map((component) => countLabel(data.columns[component].length, component)).join(', ')}
           </small>
         </div>
         <WeightBar weights={scheme} />
       </div>
 
-      {missing.length > 0 && (
+      {data.coverage && <SchemeCoverageView coverage={data.coverage} />}
+      {missing.length > 0 && !data.coverage && (
         <p className="gr-warn">
           {missing.map((component) => COMPONENT_LABELS[component]).join(' and ')} count{missing.length === 1 ? 's' : ''} towards the mark, but none ha
           {missing.length === 1 ? 's' : 've'} been set for {data.course.code} yet. Until {missing.length === 1 ? 'one is' : 'they are'} set, marks are running marks based on the

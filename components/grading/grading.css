@@ -142,6 +142,31 @@ li.pending b, li.upcoming b { color: #64748b; font-weight: 500; }
   .gr-grid, .gr-breakdown { grid-template-columns: 1fr; }
 }
 .gr-warn { margin: 0; padding: 10px 12px; border-left: 3px solid #f59e0b; border-radius: 8px; background: #fffbeb; color: #92400e; font-size: 13px; }
+.gr-year-pick { display: grid; gap: 4px; margin-top: 10px; max-width: 280px; font-size: 12px; font-weight: 700; color: #475569; }
+.gr-year-pick select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-weight: 600; }
+.gr-missing { color: #b45309; font-weight: 600; }
+.gr-terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.gr-term { display: grid; gap: 10px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.gr-term.own { border-color: #c4b5fd; background: #faf5ff; }
+.gr-term header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; }
+.gr-term header div { display: grid; gap: 2px; }
+.gr-term small, .gr-term p { margin: 0; color: #64748b; font-size: 12px; }
+.gr-coverage { display: grid; gap: 10px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.gr-coverage.ready { border-color: #bbf7d0; background: #f0fdf4; }
+.gr-coverage.compact { padding: 12px; }
+.gr-coverage header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; }
+.gr-coverage header > div { display: grid; gap: 2px; }
+.gr-coverage header small { color: #64748b; font-size: 12px; }
+.gr-coverage ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.gr-coverage li { display: grid; gap: 4px; padding: 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.gr-coverage li.todo { border-color: #fde68a; background: #fffbeb; }
+.gr-coverage li.ok { border-color: #bbf7d0; }
+.gr-coverage li span { font-size: 12px; font-weight: 700; color: #334155; }
+.gr-coverage li b { font-size: 13px; }
+.gr-coverage li small { color: #64748b; font-size: 12px; }
+@media (max-width: 900px) {
+  .gr-coverage ul { grid-template-columns: 1fr; }
+}
 .gr-my-card .gr-final { color: #0f172a; font-size: 22px; }
 .lp-filters .gr-check input { width: auto; min-width: 0; }
 .lp-filters .gr-check { flex: 0 0 auto; }

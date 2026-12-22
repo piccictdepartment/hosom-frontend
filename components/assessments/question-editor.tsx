@@ -14,6 +14,8 @@ export type QuestionDraft = {
   marks: string;
   explanation: string;
   answerGuide: string;
+  /** Structured questions: lines given for the written answer. */
+  answerLines: string;
   choices: ChoiceDraft[];
   /** Set when the question came from (or was saved to) the question bank. */
   bankId?: string;
@@ -21,6 +23,22 @@ export type QuestionDraft = {
 
 export const newKey = () => Math.random().toString(36).slice(2, 10);
 export const blankChoice = (isCorrect = false): ChoiceDraft => ({ key: newKey(), text: '', isCorrect });
+export const ANSWER_LINE_MIN = 2;
+export const ANSWER_LINE_MAX = 40;
+
+/** Starting space for a written answer: about two lines per mark, between 4 and 24. */
+export function defaultAnswerLines(marks: string | number) {
+  const value = typeof marks === 'number' ? marks : Number(marks);
+  const safe = Number.isFinite(value) && value > 0 ? value : 5;
+  return Math.max(4, Math.min(24, Math.round(safe * 2)));
+}
+
+export function linesOf(question: Pick<QuestionDraft, 'type' | 'marks' | 'answerLines'>) {
+  const value = Number(question.answerLines);
+  if (Number.isInteger(value) && value >= ANSWER_LINE_MIN && value <= ANSWER_LINE_MAX) return value;
+  return defaultAnswerLines(question.marks);
+}
+
 export const blankQuestion = (type: QuestionType = 'MCQ', sectionKey: string | null = null): QuestionDraft => ({
   key: newKey(),
   type,
@@ -29,6 +47,7 @@ export const blankQuestion = (type: QuestionType = 'MCQ', sectionKey: string | n
   marks: type === 'STRUCTURED' ? '5' : '1',
   explanation: '',
   answerGuide: '',
+  answerLines: type === 'STRUCTURED' ? String(defaultAnswerLines(5)) : '',
   choices: type === 'MCQ' ? [blankChoice(), blankChoice(), blankChoice(), blankChoice()] : [],
 });
 
@@ -37,6 +56,12 @@ export function questionProblems(question: QuestionDraft, label: string) {
   const problems: string[] = [];
   if (!question.text.trim()) problems.push(`${label} has no text.`);
   if (!(Number(question.marks) >= 0.5)) problems.push(`${label} needs marks (0.5 or more).`);
+  if (question.type === 'STRUCTURED') {
+    const lines = Number(question.answerLines);
+    if (!Number.isInteger(lines) || lines < ANSWER_LINE_MIN || lines > ANSWER_LINE_MAX) {
+      problems.push(`${label} needs between ${ANSWER_LINE_MIN} and ${ANSWER_LINE_MAX} answer lines.`);
+    }
+  }
   if (question.type === 'MCQ') {
     if (question.choices.filter((choice) => choice.text.trim()).length < 2) problems.push(`${label} needs at least two answer choices.`);
     if (question.choices.some((choice) => !choice.text.trim())) problems.push(`${label} has an empty choice. Fill it in or remove it.`);
@@ -54,6 +79,7 @@ export function bankInputOf(question: QuestionDraft, courseId: string, extra: { 
     marks: Math.round(Number(question.marks) * 2) / 2,
     explanation: question.explanation.trim() || null,
     answerGuide: mcq ? null : question.answerGuide.trim() || null,
+    answerLines: mcq ? null : linesOf(question),
     choices: mcq ? question.choices.map((choice) => ({ text: choice.text.trim(), isCorrect: choice.isCorrect })) : [],
     topic: extra.topic ?? null,
     difficulty: extra.difficulty ?? null,
@@ -69,6 +95,7 @@ export function draftOfBankItem(item: BankItem, sectionKey: string | null): Ques
     marks: String(item.marks),
     explanation: item.explanation ?? '',
     answerGuide: item.answerGuide ?? '',
+    answerLines: item.type === 'STRUCTURED' ? String(item.answerLines ?? defaultAnswerLines(item.marks)) : '',
     choices: (item.choices ?? []).map((choice) => ({ key: newKey(), text: choice.text, isCorrect: choice.isCorrect })),
     bankId: item.id,
   };
@@ -107,6 +134,7 @@ export function QuestionEditor({
       ...q,
       type,
       marks: type === 'STRUCTURED' && Number(q.marks) <= 1 ? '5' : q.marks,
+      answerLines: type === 'STRUCTURED' ? String(defaultAnswerLines(type === 'STRUCTURED' && Number(q.marks) <= 1 ? 5 : q.marks)) : '',
       choices: type === 'MCQ' ? (q.choices.length >= 2 ? q.choices : [blankChoice(), blankChoice(), blankChoice(), blankChoice()]) : q.choices,
     }));
   }
@@ -129,10 +157,30 @@ export function QuestionEditor({
             step={0.5}
             value={question.marks}
             aria-label={`Marks for question ${number}`}
-            onChange={(event) => onChange((q) => ({ ...q, marks: event.target.value }))}
+            onChange={(event) =>
+              onChange((q) => {
+                const marks = event.target.value;
+                const keepLines = q.type !== 'STRUCTURED' || Number(q.answerLines) !== defaultAnswerLines(q.marks);
+                return { ...q, marks, answerLines: keepLines ? q.answerLines : String(defaultAnswerLines(marks)) };
+              })
+            }
           />
           marks
         </label>
+        {!mcq && (
+          <label className="aq-marks">
+            <input
+              type="number"
+              min={ANSWER_LINE_MIN}
+              max={ANSWER_LINE_MAX}
+              step={1}
+              value={question.answerLines}
+              aria-label={`Answer lines for question ${number}`}
+              onChange={(event) => onChange((q) => ({ ...q, answerLines: event.target.value }))}
+            />
+            lines
+          </label>
+        )}
         <div className="aq-q-tools">
           {onSaveToBank && (
             <button type="button" title={question.bankId ? 'In the question bank' : 'Save to question bank'} aria-label="Save question to the bank" className={question.bankId ? 'saved' : ''} onClick={onSaveToBank} disabled={Boolean(question.bankId)}>
@@ -229,7 +277,15 @@ export function QuestionEditor({
         </>
       ) : (
         <>
-          <p className="aq-hint">Students write their answer. You mark it after they hand in, and they see your comments with the score.</p>
+          <p className="aq-hint">
+            Students write their answer in {linesOf(question)} lines, online and on the printed paper. Change the line count to match how much you expect them to write. You mark it after they hand in, and they see your comments with the score.
+          </p>
+          <div className="aq-line-preview" aria-hidden>
+            {Array.from({ length: Math.min(linesOf(question), 8) }, (_, index) => (
+              <span key={index} />
+            ))}
+            {linesOf(question) > 8 && <small>+ {linesOf(question) - 8} more lines</small>}
+          </div>
           <label className="aq-explain-field">
             Model answer / marking guide (staff only)
             <textarea

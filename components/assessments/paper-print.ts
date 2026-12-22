@@ -1,4 +1,5 @@
 import type { AssessmentDetail, StaffQuestion } from '@/lib/assessments-api';
+import { defaultAnswerLines } from './question-editor';
 
 const LETTERS = 'ABCDEFGH';
 
@@ -14,8 +15,9 @@ function duration(minutes: number | null) {
   return [h ? `${h} hour${h === 1 ? '' : 's'}` : '', m ? `${m} minutes` : ''].filter(Boolean).join(' ');
 }
 
-/** Ruled lines for a written answer: roughly two lines per mark, between 4 and 24. */
-const answerLines = (value: number) => Math.max(4, Math.min(24, Math.round(value * 2)));
+/** Ruled lines for a written answer: the lecturer's count, or about two lines per mark. */
+const answerLines = (question: StaffQuestion) =>
+  question.answerLines && question.answerLines >= 2 && question.answerLines <= 40 ? question.answerLines : defaultAnswerLines(question.marks);
 
 function questionHtml(question: StaffQuestion, number: number, scheme: boolean) {
   const head = `<div class="q-head"><span class="q-num">${number}.</span><div class="q-text">${multiline(question.text)}</div><span class="q-marks">[${marks(question.marks)}]</span></div>`;
@@ -23,7 +25,7 @@ function questionHtml(question: StaffQuestion, number: number, scheme: boolean) 
     const choices = question.choices
       .map(
         (choice, index) =>
-          `<li class="${scheme && choice.isCorrect ? 'right' : ''}"><span class="letter">${LETTERS[index]}</span>${escape(choice.text)}${scheme && choice.isCorrect ? ' <b>✓</b>' : ''}</li>`,
+          `<li class="${scheme && choice.isCorrect ? 'right' : ''}"><span class="letter">${LETTERS[index]}.</span>${escape(choice.text)}${scheme && choice.isCorrect ? ' <b>✓</b>' : ''}</li>`,
       )
       .join('');
     const explain = scheme && question.explanation ? `<p class="guide"><b>Note:</b> ${multiline(question.explanation)}</p>` : '';
@@ -31,7 +33,7 @@ function questionHtml(question: StaffQuestion, number: number, scheme: boolean) 
   }
   const body = scheme
     ? `<div class="guide"><b>Marking guide:</b><br />${question.answerGuide ? multiline(question.answerGuide) : '<i>No guide written.</i>'}</div>`
-    : `<div class="lines">${'<span></span>'.repeat(answerLines(question.marks))}</div>`;
+    : `<div class="lines">${'<span></span>'.repeat(answerLines(question))}</div>`;
   return `<li class="q">${head}${body}</li>`;
 }
 
@@ -95,10 +97,9 @@ export function printPaper(paper: AssessmentDetail, { scheme = false }: { scheme
   .q-num { font-weight: bold; }
   .q-marks { white-space: nowrap; font-size: 10.5pt; }
   ol.choices { list-style: none; margin: 6px 0 0 34px; padding: 0; display: grid; gap: 3px; }
-  ol.choices li { display: flex; gap: 10px; }
-  ol.choices .letter { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid #111; border-radius: 50%; font-size: 9.5pt; flex: none; }
+  ol.choices li { display: flex; gap: 8px; align-items: baseline; }
+  ol.choices .letter { flex: none; min-width: 1.4em; font-weight: bold; }
   ol.choices li.right { font-weight: bold; }
-  ol.choices li.right .letter { background: #111; color: #fff; }
   .lines { margin: 6px 0 0 34px; }
   .lines span { display: block; height: 26px; border-bottom: 1px dotted #555; }
   .guide { margin: 6px 0 0 34px; padding: 6px 10px; border-left: 3px solid #b91c1c; background: #fef2f2; font-size: 11pt; }
