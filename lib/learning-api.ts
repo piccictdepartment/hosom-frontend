@@ -4,7 +4,7 @@
 // and the student learning space.
 // ------------------------------------------------------
 
-import { API_BASE_URL, ApiClientError, apiRequest, getStoredToken } from './api';
+import { ApiClientError, apiRequest, getApiBaseUrl, getStoredToken } from './api';
 
 type Query = Record<string, string | undefined>;
 
@@ -382,7 +382,7 @@ export async function uploadMaterialThumbnail(
   if (meta.durationSeconds) form.append('durationSeconds', String(Math.round(meta.durationSeconds)));
   if (meta.pageCount) form.append('pageCount', String(meta.pageCount));
   const token = getStoredToken();
-  const response = await fetch(`${API_BASE_URL}/api/materials/${id(materialId)}/thumbnail`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/materials/${id(materialId)}/thumbnail`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
@@ -771,7 +771,7 @@ export async function fetchProtectedBlob(url: string, download = false): Promise
   const token = getStoredToken();
   const downloadQuery = download ? `${url.includes('?') ? '&' : '?'}download=1` : '';
   return readFileResponse(
-    await fetch(`${API_BASE_URL}${url}${downloadQuery}`, {
+    await fetch(`${getApiBaseUrl()}${url}${downloadQuery}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     }),
   );

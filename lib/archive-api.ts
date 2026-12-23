@@ -1,4 +1,4 @@
-import { API_BASE_URL, TOKEN_STORAGE_KEY, apiRequest } from './api';
+import { TOKEN_STORAGE_KEY, apiRequest, getApiBaseUrl } from './api';
 
 export type ArchiveCategory = 'APPLICATION' | 'INSTITUTIONAL' | 'REQUISITION' | 'RECEIPT';
 export type ArchiveSource = 'application' | 'institutional' | 'requisition' | 'receipt';
@@ -75,7 +75,7 @@ async function fetchArchiveBlob(source: ArchiveSource, id: string): Promise<Blob
     ? null
     : window.localStorage.getItem(TOKEN_STORAGE_KEY);
   const response = await fetch(
-    `${API_BASE_URL}/api/archive/${source}/${id}/download`,
+    `${getApiBaseUrl()}/api/archive/${source}/${id}/download`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} },
   );
   if (!response.ok) {

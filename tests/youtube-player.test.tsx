@@ -26,6 +26,14 @@ class FakePlayer {
     onStateChange?: (event: { data: number; target: FakePlayer }) => void;
     onPlaybackRateChange?: (event: { data: number; target: FakePlayer }) => void;
   };
+  getCurrentTime?: () => number;
+  getDuration?: () => number;
+  getPlayerState?: () => number;
+  getPlaybackRate?: () => number;
+  setPlaybackRate?: (rate: number) => void;
+  seekTo?: (seconds: number) => void;
+  pauseVideo?: () => void;
+  playVideo?: () => void;
 
   constructor(
     _element: HTMLElement,
@@ -36,38 +44,38 @@ class FakePlayer {
     this.events = options.events ?? {};
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- tests need the live fake player instance
     lastPlayer = this;
-    queueMicrotask(() => this.events.onReady?.({ target: this }));
+    const becomeReady = () => {
+      this.attachApi();
+      this.events.onReady?.({ target: this });
+    };
+    if (readyDelayMs > 0) window.setTimeout(becomeReady, readyDelayMs);
+    else queueMicrotask(becomeReady);
+  }
+
+  attachApi() {
+    this.getCurrentTime = () => this.currentTime;
+    this.getDuration = () => this.duration;
+    this.getPlayerState = () => this.state;
+    this.getPlaybackRate = () => this.rate;
+    this.setPlaybackRate = (rate: number) => {
+      this.rate = rate;
+    };
+    this.seekTo = (seconds: number) => {
+      this.currentTime = seconds;
+      this.seeks.push(seconds);
+    };
+    this.pauseVideo = () => {
+      this.paused = true;
+      this.state = 2;
+      this.events.onStateChange?.({ data: 2, target: this });
+    };
+    this.playVideo = () => {
+      this.play();
+    };
   }
 
   destroy() {
     this.destroyed = true;
-  }
-  getCurrentTime() {
-    return this.currentTime;
-  }
-  getDuration() {
-    return this.duration;
-  }
-  getPlayerState() {
-    return this.state;
-  }
-  getPlaybackRate() {
-    return this.rate;
-  }
-  setPlaybackRate(rate: number) {
-    this.rate = rate;
-  }
-  seekTo(seconds: number) {
-    this.currentTime = seconds;
-    this.seeks.push(seconds);
-  }
-  pauseVideo() {
-    this.paused = true;
-    this.state = 2;
-    this.events.onStateChange?.({ data: 2, target: this });
-  }
-  playVideo() {
-    this.play();
   }
   getIframe() {
     return document.querySelector('.yt-player iframe') as HTMLIFrameElement;
@@ -79,6 +87,7 @@ class FakePlayer {
 }
 
 let lastPlayer: FakePlayer | null = null;
+let readyDelayMs = 0;
 
 function heartbeat(overrides: Partial<WatchHeartbeatResult> = {}): WatchHeartbeatResult {
   return {
@@ -100,6 +109,7 @@ function heartbeat(overrides: Partial<WatchHeartbeatResult> = {}): WatchHeartbea
 
 beforeEach(() => {
   lastPlayer = null;
+  readyDelayMs = 0;
   reportWatchProgressMock.mockReset();
   reportWatchProgressMock.mockResolvedValue(heartbeat());
   window.YT = { Player: FakePlayer as never };
@@ -147,6 +157,29 @@ describe('YoutubeLessonPlayer', () => {
     });
   });
 
+  it('waits until YouTube attaches player methods before reading playback state', async () => {
+    readyDelayMs = 1200;
+    const errors: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error ?? event.message);
+    };
+    window.addEventListener('error', onError);
+
+    render(<YoutubeLessonPlayer materialId="mat-1" videoId="jNQXAC9IVRw" title="YouTube lesson verification" />);
+    await waitFor(() => expect(lastPlayer).not.toBeNull());
+    expect(lastPlayer?.getCurrentTime).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Play lesson' })).toBeDisabled();
+
+    await new Promise((resolve) => window.setTimeout(resolve, 1100));
+    expect(errors).toEqual([]);
+    expect(reportWatchProgressMock).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play lesson' })).toBeEnabled());
+    expect(typeof lastPlayer?.getCurrentTime).toBe('function');
+    expect(reportWatchProgressMock).toHaveBeenCalled();
+    window.removeEventListener('error', onError);
+  });
+
   it('updates the watched percentage from server heartbeats and shows completion', async () => {
     reportWatchProgressMock.mockResolvedValue(
       heartbeat({
@@ -173,7 +206,7 @@ describe('YoutubeLessonPlayer', () => {
     );
 
     render(<YoutubeLessonPlayer materialId="mat-1" videoId="jNQXAC9IVRw" title="YouTube lesson verification" />);
-    await waitFor(() => expect(lastPlayer).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play lesson' })).toBeEnabled());
 
     reportWatchProgressMock.mockResolvedValue(
       heartbeat({
@@ -296,7 +329,7 @@ describe('YoutubeLessonPlayer', () => {
 
   it('pauses the lesson when the tab is hidden', async () => {
     render(<YoutubeLessonPlayer materialId="mat-1" videoId="jNQXAC9IVRw" title="YouTube lesson verification" />);
-    await waitFor(() => expect(lastPlayer).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play lesson' })).toBeEnabled());
 
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));

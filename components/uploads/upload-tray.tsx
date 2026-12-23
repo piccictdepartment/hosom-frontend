@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   cancelUpload,
   dismissUpload,
@@ -89,10 +90,12 @@ function UploadRow({ job }: { job: UploadJob }) {
 
 /** Floating tray that shows every file upload in the app, wherever it was started. */
 export function UploadTray() {
+  const pathname = usePathname();
   const jobs = useSyncExternalStore(uploadStore.subscribe, uploadStore.getSnapshot, uploadStore.getServerSnapshot);
   const [collapsed, setCollapsed] = useState(false);
   const active = jobs.filter(isUploadActive);
   const busy = active.length > 0;
+  const sittingLock = Boolean(pathname?.includes('/quizzes-and-exams/sit/') || pathname?.includes('/quizzes-and-exams/begin/'));
 
   // Warn before leaving the page while a file is still on its way.
   useEffect(() => {
@@ -105,7 +108,7 @@ export function UploadTray() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  if (!jobs.length) return null;
+  if (sittingLock || !jobs.length) return null;
 
   const total = active.reduce((sum, job) => sum + job.total, 0);
   const loaded = active.reduce((sum, job) => sum + job.loaded, 0);

@@ -1,6 +1,6 @@
 
 import {
-  API_BASE_URL,
+  getApiBaseUrl,
   ApiClientError,
   apiRequest,
   getStoredToken,
@@ -519,11 +519,11 @@ export const admissionsApi = {
     let response: Response;
     try {
       response = await fetch(
-        `${API_BASE_URL}/api/admissions/applications/${encodeURIComponent(applicationId)}/documents/${encodeURIComponent(documentId)}/download`,
+        `${getApiBaseUrl()}/api/admissions/applications/${encodeURIComponent(applicationId)}/documents/${encodeURIComponent(documentId)}/download`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
     } catch {
-      throw new Error(`Could not reach backend server at ${API_BASE_URL}.`);
+      throw new Error(`Could not reach backend server at ${getApiBaseUrl()}.`);
     }
 
     if (!response.ok) {

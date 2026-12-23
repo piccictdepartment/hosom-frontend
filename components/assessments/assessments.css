@@ -324,6 +324,21 @@
 .aq-result-head h2 { margin: 6px 0 2px; }
 .aq-result-line { margin: 6px 0 0; font-size: 15px; color: #1e293b; }
 
+.aq-lock-gate { width: 100%; min-height: 100vh; display: grid; gap: 16px; justify-items: center; align-content: center; padding: 32px; background: #0b2554; color: #fff; text-align: center; }
+.aq-cam-preview, .aq-cam-live { width: min(320px, 90vw); aspect-ratio: 16 / 9; background: #020617; border-radius: 12px; object-fit: cover; }
+.aq-cam-live { width: 128px; border-radius: 8px; }
+.aq-locked { user-select: none; }
+.aq-room-body.is-locked { pointer-events: none; opacity: 0.55; }
+.portal-exam-lock { width: 100%; min-height: 100vh; background: #0b2554; }
+.aq-locked textarea { user-select: text; }
+.aq-watermark { pointer-events: none; position: absolute; inset: 80px 20px 20px; opacity: 0.08; font-size: 42px; font-weight: 800; letter-spacing: 0.2em; display: grid; place-items: center; z-index: 2; }
+.aq-invig-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.aq-invig-tile { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: #fff; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06); }
+.aq-invig-tile video { width: 100%; aspect-ratio: 16 / 9; background: #020617; border-radius: 8px; }
+.aq-invig-tile.flagged { outline: 2px solid #dc2626; }
+.aq-invig-still { width: 160px; border-radius: 8px; }
+.aq-invig-focus { margin-top: 20px; padding: 16px; background: #fff; border-radius: 12px; }
+
 /* Exam room */
 .aq-room { position: fixed; inset: 0; z-index: 900; display: grid; grid-template-rows: auto auto 1fr; background: #f1f5f9; }
 .aq-room-bar { display: flex; align-items: center; gap: 16px; padding: 12px 22px; background: #0b2554; color: #fff; }
@@ -334,6 +349,7 @@
 .aq-save.saved { color: #86efac; opacity: 1; }
 .aq-save.retry { color: #fca5a5; opacity: 1; font-weight: 700; }
 .aq-timer { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); font-family: ui-monospace, Consolas, monospace; font-size: 18px; font-weight: 800; }
+.aq-lock-note { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; opacity: 0.86; white-space: nowrap; }
 .aq-timer.warn { background: #f59e0b; color: #1c1917; }
 .aq-timer.low { background: #dc2626; color: #fff; animation: aq-blink 1s steps(2) infinite; }
 @keyframes aq-blink { 50% { opacity: 0.75; } }

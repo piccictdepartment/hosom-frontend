@@ -51,6 +51,8 @@ import {
   type AssessmentInput,
   type AssessmentKind,
   type ResultsRelease,
+  type SecurityMode,
+  invigilateHref,
   type BankItem,
   type QuestionType,
   markBankItemsUsed,
@@ -367,7 +369,9 @@ export function ResultsDialog({ assessmentId, onClose, onRelease }: { assessment
                       )}
                     </td>
                     <td>
-                      {row.best?.needsMarking ? (
+                      {row.disqualified || row.best?.voided ? (
+                        <StatusPill status="FAILED" label="Disqualified" />
+                      ) : row.best?.needsMarking ? (
                         <StatusPill status="PENDING" label="Awaiting marking" />
                       ) : row.best?.passed === true ? (
                         <StatusPill status="APPROVED" label="Passed" />
@@ -478,6 +482,8 @@ type PaperDraft = {
   shuffleChoices: boolean;
   resultsRelease: ResultsRelease;
   showAnswers: boolean;
+  securityMode: SecurityMode;
+  poolSize: string;
   sections: SectionDraft[];
   questions: QuestionDraft[];
   reviewNote: string | null;
@@ -518,6 +524,8 @@ function freshDraft(kind: AssessmentKind, courseId: string): PaperDraft {
     shuffleChoices: kind === 'EXAM',
     resultsRelease: kind === 'EXAM' ? 'MANUAL' : 'IMMEDIATE',
     showAnswers: kind === 'QUIZ',
+    securityMode: kind === 'EXAM' ? 'EXTREME' : 'STANDARD',
+    poolSize: '',
     ...(kind === 'EXAM'
       ? (() => {
           const a = blankSection('Multiple choice', 'Choose the one best answer for each question.');
@@ -545,6 +553,8 @@ function draftFrom(paper: AssessmentDetail): PaperDraft {
     shuffleChoices: paper.shuffleChoices,
     resultsRelease: paper.resultsRelease,
     showAnswers: paper.showAnswers,
+    securityMode: paper.kind === 'EXAM' ? 'EXTREME' : (paper.securityMode ?? 'STANDARD'),
+    poolSize: paper.poolSize ? String(paper.poolSize) : '',
     reviewNote: paper.status === 'CHANGES_REQUESTED' ? paper.reviewNote : null,
     sections: (paper.sections ?? []).map((section) => ({ key: section.id, title: section.title, instructions: section.instructions ?? '' })),
     questions: paper.questions.map((question) => ({
@@ -591,6 +601,13 @@ function toInput(draft: PaperDraft): AssessmentInput {
     shuffleChoices: draft.shuffleChoices,
     resultsRelease: draft.resultsRelease,
     showAnswers: draft.showAnswers,
+    securityMode: draft.kind === 'EXAM' ? 'EXTREME' : draft.securityMode,
+    requireCamera: true,
+    requireFullscreen: true,
+    bindSession: draft.kind === 'EXAM' || draft.securityMode === 'EXTREME',
+    bindIp: draft.kind === 'EXAM' || draft.securityMode === 'EXTREME',
+    poolSize: Number(draft.poolSize) || null,
+    sequentialQuestions: draft.kind === 'EXAM' || draft.securityMode === 'EXTREME',
     sections: draft.sections.map((section) => ({ title: section.title.trim(), instructions: section.instructions.trim() || null })),
     questions: orderedQuestions(draft).map((question) => {
       const sectionIndex = draft.sections.findIndex((section) => section.key === question.sectionKey);
@@ -810,6 +827,7 @@ function PaperBuilder({
       shuffleQuestions: kind === 'EXAM' ? true : current.shuffleQuestions,
       shuffleChoices: kind === 'EXAM' ? true : current.shuffleChoices,
       showAnswers: kind === 'QUIZ',
+      securityMode: kind === 'EXAM' ? 'EXTREME' : current.securityMode,
     }));
   }
 
@@ -929,6 +947,13 @@ function PaperBuilder({
             </label>
             <label>
               <input type="checkbox" checked={draft.showAnswers} onChange={(event) => set('showAnswers', event.target.checked)} /> Show correct answers and explanations with the marks
+            </label>
+          </div>
+          <div className="aq-switches">
+            <p className="aq-callout">Quizzes and exams lock the student in fullscreen with camera until the finish time. No shortcuts and no early exit.</p>
+            <label>
+              Question pool size
+              <input type="number" min={1} max={200} placeholder="All questions" value={draft.poolSize} onChange={(event) => set('poolSize', event.target.value)} />
             </label>
           </div>
         </section>
@@ -1612,6 +1637,12 @@ function PaperCard({
       </button>,
     );
   if (approved && row.phase !== 'CLOSED') actions.push(<button key="extend" className="lp-outline" onClick={onExtend}>Change closing time</button>);
+  if (approved && row.phase !== 'CLOSED')
+    actions.push(
+      <a key="invigilate" className="lp-outline" href={invigilateHref(row.id)}>
+        Invigilate live
+      </a>,
+    );
   if (approved && row.phase === 'CLOSED') actions.push(<button key="extend" className="lp-outline" onClick={onExtend}>Reopen</button>);
   if (approved && !row.resultsVisible && row._count.attempts > 0) actions.push(<button key="release" className="lp-outline" onClick={onRelease}>Release marks</button>);
 
@@ -1813,9 +1844,16 @@ export function LiveAssessmentApprovals() {
                       Review →
                     </button>
                   ) : row.status === 'APPROVED' || row.status === 'ARCHIVED' ? (
-                    <button className="lp-link" onClick={() => setResultsFor(row.id)}>
-                      Results →
-                    </button>
+                    <span className="lp-actions">
+                      <button className="lp-link" onClick={() => setResultsFor(row.id)}>
+                        Results →
+                      </button>
+                      {row.status === 'APPROVED' && (
+                        <a className="lp-outline" href={invigilateHref(row.id, 'head-of-programs')}>
+                          Invigilate live
+                        </a>
+                      )}
+                    </span>
                   ) : (
                     <button className="lp-link" onClick={() => review(row)}>
                       View →

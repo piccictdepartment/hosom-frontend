@@ -1,4 +1,4 @@
-import { API_BASE_URL, TOKEN_STORAGE_KEY, apiRequest, type BackendRole } from './api';
+import { TOKEN_STORAGE_KEY, apiRequest, getApiBaseUrl, type BackendRole } from './api';
 import { uploadFetch } from './upload-tracker';
 
 export type CommunicationAudience = 'ALL_USERS' | 'STUDENTS' | 'STAFF' | 'SPECIFIC_USERS';
@@ -263,7 +263,7 @@ export async function recordEventPayment(
     if (value !== undefined) formData.append(key, value instanceof File ? value : String(value));
   });
   const token = typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  const response = await uploadFetch(`${API_BASE_URL}/api/communications/events/${id}/payments`, {
+  const response = await uploadFetch(`${getApiBaseUrl()}/api/communications/events/${id}/payments`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
@@ -278,7 +278,7 @@ export async function recordEventPayment(
 export async function downloadEventPaymentReceipt(eventId: string, paymentId: string, fileName: string) {
   const token = typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_STORAGE_KEY);
   const response = await fetch(
-    `${API_BASE_URL}/api/communications/events/${eventId}/payments/${paymentId}/receipt`,
+    `${getApiBaseUrl()}/api/communications/events/${eventId}/payments/${paymentId}/receipt`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} },
   );
   if (!response.ok) {

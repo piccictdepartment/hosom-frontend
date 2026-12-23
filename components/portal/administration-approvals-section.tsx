@@ -24,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { API_BASE_URL } from '@/lib/api';
+import { getApiBaseUrl } from '@/lib/api';
 import {
   listRecords,
   reviewRecordAsDirector,
@@ -404,7 +404,7 @@ export function AdministrationApprovalsSection({
                                       {record.documents.map((doc) => (
                                         <a
                                           key={doc.id}
-                                          href={`${API_BASE_URL}${doc.fileUrl}`}
+                                          href={`${getApiBaseUrl()}${doc.fileUrl}`}
                                           target="_blank"
                                           rel="noreferrer"
                                           className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
