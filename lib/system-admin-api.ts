@@ -1,4 +1,4 @@
-import { API_BASE_URL, ApiClientError, apiRequest, getStoredToken, type BackendRole } from './api';
+import { ApiClientError, apiRequest, getApiBaseUrl, getStoredToken, type BackendRole } from './api';
 
 // ---------- Shared ----------
 
@@ -55,7 +55,7 @@ export function formatDuration(seconds: number) {
 /** Downloads an authenticated file (CSV, backup) through a temporary object URL. */
 export async function downloadAuthenticated(path: string, fallbackName: string) {
   const token = getStoredToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${getApiBaseUrl()}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!response.ok) {
     const json = await response.json().catch(() => null);
     throw new ApiClientError(response.status, json?.error?.code || 'DOWNLOAD_FAILED', json?.error?.message || 'The download failed.');

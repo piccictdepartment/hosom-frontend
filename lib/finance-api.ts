@@ -1,5 +1,5 @@
 import {
-  API_BASE_URL,
+  getApiBaseUrl,
   apiRequest,
   getStoredToken,
 } from './api';
@@ -120,7 +120,7 @@ export async function setFinanceDocumentStatus(
 
 export async function downloadFinanceDocument(id: string) {
   const token = getStoredToken();
-  const response = await fetch(`${API_BASE_URL}/api/finance/documents/${id}/download`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/finance/documents/${id}/download`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {

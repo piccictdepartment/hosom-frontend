@@ -20,6 +20,8 @@ export type AssessmentKind = 'QUIZ' | 'EXAM';
 export type AssessmentStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'CHANGES_REQUESTED' | 'APPROVED' | 'ARCHIVED';
 export type AssessmentPhase = 'UPCOMING' | 'OPEN' | 'CLOSED';
 export type ResultsRelease = 'IMMEDIATE' | 'AFTER_CLOSE' | 'MANUAL';
+export type SecurityMode = 'STANDARD' | 'EXTREME';
+export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'VOIDED';
 
 export const KIND_LABELS: Record<AssessmentKind, string> = { QUIZ: 'Quiz', EXAM: 'Exam' };
 
@@ -91,6 +93,13 @@ export interface AssessmentInput {
   shuffleChoices: boolean;
   resultsRelease: ResultsRelease;
   showAnswers: boolean;
+  securityMode?: SecurityMode;
+  requireCamera?: boolean;
+  requireFullscreen?: boolean;
+  bindSession?: boolean;
+  bindIp?: boolean;
+  poolSize?: number | null;
+  sequentialQuestions?: boolean;
   sections: SectionInput[];
   questions: QuestionInput[];
 }
@@ -120,6 +129,13 @@ export interface Assessment {
   shuffleChoices: boolean;
   resultsRelease: ResultsRelease;
   showAnswers: boolean;
+  securityMode?: SecurityMode;
+  requireCamera?: boolean;
+  requireFullscreen?: boolean;
+  bindSession?: boolean;
+  bindIp?: boolean;
+  poolSize?: number | null;
+  sequentialQuestions?: boolean;
   resultsReleasedAt: string | null;
   totalMarks: number;
   status: AssessmentStatus;
@@ -167,6 +183,7 @@ export interface RosterRow {
   student: { id: string; studentNumber: string | null; user: PersonName };
   attempts: number;
   inProgress: boolean;
+  disqualified?: boolean;
   best: {
     attemptId: string;
     score: number | null;
@@ -177,6 +194,7 @@ export interface RosterRow {
     autoSubmitted: boolean;
     needsMarking?: boolean;
     durationSeconds: number | null;
+    voided?: boolean;
   } | null;
 }
 
@@ -352,6 +370,8 @@ export interface StudentAssessment {
   passMark: number | null;
   totalMarks: number;
   questionCount: number;
+  securityMode?: SecurityMode;
+  requireCamera?: boolean;
   phase: AssessmentPhase;
   attemptsUsed: number;
   attemptsLeft: number;
@@ -360,7 +380,7 @@ export interface StudentAssessment {
   lastAttemptId: string | null;
   resultsVisible: boolean;
   resultsMessage: string | null;
-  best: { attemptId: string; score: number | null; maxScore: number; percent: number; passed: boolean | null } | null;
+  best: { attemptId: string; score: number | null; maxScore: number; percent: number; passed: boolean | null; voided?: boolean } | null;
   /** Handed-in attempts, oldest first. `percent` is null until marks are released (and written answers marked). */
   attempts: { id: string; number: number; startedAt: string; submittedAt: string | null; autoSubmitted: boolean; percent: number | null; needsMarking?: boolean }[];
 }
@@ -386,11 +406,14 @@ export interface AttemptView {
   attempt: {
     id: string;
     number: number;
-    status: 'IN_PROGRESS' | 'SUBMITTED';
+    status: AttemptStatus;
     startedAt: string;
     dueAt: string;
     submittedAt: string | null;
     autoSubmitted: boolean;
+    voidReason?: string | null;
+    flagged?: boolean;
+    currentIndex?: number;
     serverNow: string;
   };
   assessment: {
@@ -404,7 +427,19 @@ export interface AttemptView {
     passMark: number | null;
     closesAt: string;
     sections: PaperSection[];
+    securityMode?: SecurityMode;
+    requireCamera?: boolean;
+    requireFullscreen?: boolean;
+    bindSession?: boolean;
+    bindIp?: boolean;
+    sequentialQuestions?: boolean;
   };
+  sitting?: {
+    questionCount: number;
+    currentIndex: number;
+    answeredIds: string[];
+    map: { id: string; number: number; answered: boolean }[];
+  } | null;
   result: { score: number | null; maxScore: number; percent: number; passed: boolean | null; correct: number; answered: number } | null;
   resultsMessage: string | null;
   questions: AttemptQuestion[];
@@ -422,13 +457,74 @@ export async function getMyAssessment(assessmentId: string) {
 
 /** The page where a student reviews one of their handed-in attempts. */
 export const reviewHref = (attemptId: string) => `/portal/student/quizzes-and-exams/review/${encodeURIComponent(attemptId)}`;
+export const sitHref = (attemptId: string) => `/portal/student/quizzes-and-exams/sit/${encodeURIComponent(attemptId)}`;
+export const beginSitHref = (assessmentId: string) => `/portal/student/quizzes-and-exams/begin/${encodeURIComponent(assessmentId)}`;
+export const invigilateHref = (assessmentId: string, portal: 'lecturer' | 'head-of-programs' | 'system-admin' = 'lecturer') =>
+  portal === 'head-of-programs'
+    ? `/portal/head-of-programs/exam-approval/invigilate/${encodeURIComponent(assessmentId)}`
+    : portal === 'system-admin'
+      ? `/portal/system-admin/exam-approval/invigilate/${encodeURIComponent(assessmentId)}`
+      : `/portal/lecturer/quizzes-and-exams/invigilate/${encodeURIComponent(assessmentId)}`;
 
 export async function startAttempt(assessmentId: string) {
   return (await apiRequest<AttemptView>(`/api/assessments/${id(assessmentId)}/attempts`, { method: 'POST' })).data;
 }
 
-export async function getAttempt(attemptId: string) {
-  return (await apiRequest<AttemptView>(`/api/assessment-attempts/${id(attemptId)}`)).data;
+export async function getAttempt(attemptId: string, index?: number) {
+  const query = index === undefined ? '' : `?index=${index}`;
+  return (await apiRequest<AttemptView>(`/api/assessment-attempts/${id(attemptId)}${query}`)).data;
+}
+
+export async function exitAttempt(attemptId: string) {
+  return (await apiRequest<AttemptView>(`/api/assessment-attempts/${id(attemptId)}/exit`, { method: 'POST' })).data;
+}
+
+export async function heartbeatAttempt(attemptId: string) {
+  return (await apiRequest<{ ok: boolean; status: string }>(`/api/assessment-attempts/${id(attemptId)}/heartbeat`, { method: 'POST' })).data;
+}
+
+export async function navigateAttempt(attemptId: string, index: number) {
+  return (await apiRequest<AttemptView>(`/api/assessment-attempts/${id(attemptId)}/navigate`, { method: 'POST', body: { index } })).data;
+}
+
+export async function recordSittingEvent(attemptId: string, type: string, meta?: Record<string, unknown>) {
+  return (await apiRequest<{ ok: boolean }>(`/api/assessment-attempts/${id(attemptId)}/events`, { method: 'POST', body: { type, meta } })).data;
+}
+
+export async function uploadSittingSnapshot(attemptId: string, file: Blob, kind: 'identity' | 'periodic' | 'leave' | 'submit' | 'exit') {
+  const body = new FormData();
+  body.append('file', file, `${kind}.jpg`);
+  return (await apiRequest<{ storageKey: string; url: string }>(`/api/assessment-attempts/${id(attemptId)}/snapshots?kind=${kind}`, { method: 'POST', body })).data;
+}
+
+export interface InvigilationDesk {
+  assessment: { id: string; title: string; kind: AssessmentKind; course: CourseRef };
+  sitters: {
+    attemptId: string;
+    student: { id: string; studentNumber: string | null; user: PersonName & { profileImageStorageKey?: string | null } };
+    startedAt: string;
+    dueAt: string;
+    lastHeartbeatAt: string | null;
+    leaveCount: number;
+    flagged: boolean;
+    flagReason: string | null;
+    identityStorageKey: string | null;
+    ipAddress: string | null;
+    events: { id: string; type: string; createdAt: string }[];
+    snapshots: { id: string; storageKey: string; kind: string; createdAt: string }[];
+  }[];
+}
+
+export async function getInvigilation(assessmentId: string) {
+  return (await apiRequest<InvigilationDesk>(`/api/assessments/${id(assessmentId)}/invigilate`)).data;
+}
+
+export async function unlockSitting(assessmentId: string, attemptId: string) {
+  return (await apiRequest<InvigilationDesk>(`/api/assessments/${id(assessmentId)}/attempts/${id(attemptId)}/unlock`, { method: 'POST' })).data;
+}
+
+export async function disqualifySitting(assessmentId: string, attemptId: string, reason?: string) {
+  return (await apiRequest<InvigilationDesk>(`/api/assessments/${id(assessmentId)}/attempts/${id(attemptId)}/disqualify`, { method: 'POST', body: { reason: reason || null } })).data;
 }
 
 export async function saveAttemptAnswers(attemptId: string, answers: AnswerInput[]) {

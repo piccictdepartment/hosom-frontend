@@ -117,7 +117,7 @@ export function LoginForm() {
       )}
 
       {resetMode === 'none' ? (
-        <form onSubmit={handleSubmit} className="auth-form">
+        <form method="post" onSubmit={handleSubmit} className="auth-form">
           <div className="login-field">
             <Label htmlFor="login-email">
               Email address <span className="required-star">*</span>
@@ -207,7 +207,7 @@ export function LoginForm() {
           </Button>
         </form>
       ) : resetMode === 'forgot' ? (
-        <form onSubmit={handleForgotPassword} className="auth-form">
+        <form method="post" onSubmit={handleForgotPassword} className="auth-form">
           <div className="login-field">
             <Label htmlFor="reset-email">Account email</Label>
             <Input
@@ -235,7 +235,7 @@ export function LoginForm() {
           </button>
         </form>
       ) : (
-        <form onSubmit={handleResetPassword} className="auth-form">
+        <form method="post" onSubmit={handleResetPassword} className="auth-form">
           <div className="login-field">
             <Label htmlFor="reset-token">Reset token</Label>
             <Input

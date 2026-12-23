@@ -8,8 +8,9 @@ Next.js frontend for the Hope School of Ministry E-Learning and Academic Managem
 2. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_API_URL=http://localhost:4000`.
 3. Install dependencies with `npm ci`.
 4. Start Next.js with `npm run dev` and open the local URL shown by Next.js.
-5. Use **Portal login** with an account created in the backend database. Login, current-user hydration, logout and account security/session screens call the backend API.
-6. Run the frontend tests with `npm test`.
+5. For camera sittings on another device, keep the HTTP servers running, start `npm run https`, and open `https://<LAN-IP>:3443`. Camera access needs that secure page.
+6. Use **Portal login** with an account created in the backend database. Login, current-user hydration, logout and account security/session screens call the backend API.
+7. Run the frontend tests with `npm test`.
 
 ## Demo workspaces and integration status
 

@@ -115,6 +115,11 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
     );
   }
 
+  const sittingLock = Boolean(pathname?.includes('/quizzes-and-exams/sit/') || pathname?.includes('/quizzes-and-exams/begin/'));
+  if (sittingLock) {
+    return <div className="portal-exam-lock">{children}</div>;
+  }
+
   const displayName = user ? `${user.firstName} ${user.surname}` : roleMeta.person;
   const displayIdentifier = user
     ? user.student?.studentNumber || user.email

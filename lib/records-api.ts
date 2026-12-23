@@ -1,4 +1,4 @@
-import { API_BASE_URL, TOKEN_STORAGE_KEY, type BackendRole } from './api';
+import { TOKEN_STORAGE_KEY, getApiBaseUrl, type BackendRole } from './api';
 import { uploadFetch } from './upload-tracker';
 
 export type RecordCategory =
@@ -108,7 +108,7 @@ export async function listRecords(params?: {
   page?: number;
   limit?: number;
 }): Promise<ListRecordsResponse> {
-  const url = new URL(`${API_BASE_URL}/api/records`);
+  const url = new URL(`${getApiBaseUrl()}/api/records`);
   if (params?.category) url.searchParams.set('category', params.category);
   if (params?.department) url.searchParams.set('department', params.department);
   if (params?.status) url.searchParams.set('status', params.status);
@@ -145,7 +145,7 @@ export async function createRecord(payload: CreateRecordPayload): Promise<Record
     formData.append('documents', file);
   }
 
-  const res = await uploadFetch(`${API_BASE_URL}/api/records`, {
+  const res = await uploadFetch(`${getApiBaseUrl()}/api/records`, {
     method: 'POST',
     headers: {
       ...getAuthHeaders(),
@@ -178,7 +178,7 @@ export async function updateRecord(
     formData.append('documents', file);
   }
 
-  const res = await uploadFetch(`${API_BASE_URL}/api/records/${id}`, {
+  const res = await uploadFetch(`${getApiBaseUrl()}/api/records/${id}`, {
     method: 'PATCH',
     headers: {
       ...getAuthHeaders(),
@@ -194,7 +194,7 @@ export async function updateRecord(
 }
 
 export async function deleteRecord(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/records/${id}`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/${id}`, {
     method: 'DELETE',
     headers: {
       ...getAuthHeaders(),
@@ -208,7 +208,7 @@ export async function deleteRecord(id: string): Promise<void> {
 }
 
 export async function sendRecord(id: string, note?: string): Promise<RecordItem> {
-  const res = await fetch(`${API_BASE_URL}/api/records/${id}/send`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/${id}/send`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -229,7 +229,7 @@ export async function reviewRecordAsHeadOfHosom(
   action: 'FORWARD_TO_DIRECTOR' | 'REVERT_TO_ADMIN',
   note?: string,
 ): Promise<RecordItem> {
-  const res = await fetch(`${API_BASE_URL}/api/records/${id}/head-of-hosom-review`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/${id}/head-of-hosom-review`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -250,7 +250,7 @@ export async function reviewRecordAsDirector(
   action: 'APPROVE' | 'REJECT' | 'REVERT_TO_HEAD_OF_HOSOM',
   note?: string,
 ): Promise<RecordItem> {
-  const res = await fetch(`${API_BASE_URL}/api/records/${id}/director-review`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/${id}/director-review`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -15,6 +15,8 @@ import {
   marksLabel,
   reviewHref,
   saveAttemptAnswers,
+  beginSitHref,
+  sitHref,
   startAttempt,
   submitAttempt,
   type AssessmentKind,
@@ -57,6 +59,7 @@ export function LiveStudentQuizzes() {
   const [about, setAbout] = useState<StudentAssessment | null>(null);
   const [sitting, setSitting] = useState<{ view: AttemptView; offset: number } | null>(null);
   const router = useRouter();
+  const locked = (_row: StudentAssessment) => true;
 
   const rows = (papers.data ?? []).filter((row) => !kind || row.kind === kind);
   const open = rows.filter((row) => row.phase === 'OPEN' && (row.inProgressAttemptId || row.attemptsLeft > 0));
@@ -67,7 +70,15 @@ export function LiveStudentQuizzes() {
 
   async function begin(row: StudentAssessment) {
     const ok = await action.run(async () => {
+      if (locked(row)) {
+        router.push(row.inProgressAttemptId ? sitHref(row.inProgressAttemptId) : beginSitHref(row.id));
+        return;
+      }
       const view = await startAttempt(row.id);
+      if (view.assessment.requireCamera) {
+        router.push(sitHref(view.attempt.id));
+        return;
+      }
       setSitting({ view, offset: new Date(view.attempt.serverNow).getTime() - Date.now() });
     });
     if (ok) setAbout(null);
@@ -163,12 +174,17 @@ export function LiveStudentQuizzes() {
               </li>
               <li>
                 <span>⏱</span>
-                {about.durationMinutes ? ` ${about.durationMinutes} minutes once you start. The paper submits itself when time runs out.` : ' No time limit, but submit before the paper closes.'}
+                {about.durationMinutes ? ` ${about.durationMinutes} minutes once you start. The paper submits itself when time runs out.` : ' Stay until this paper closes. It submits itself when the finish time arrives.'}
               </li>
               <li>
                 <span>🔁</span>
                 {about.maxAttempts === 1 ? ' One attempt only.' : ` ${about.attemptsLeft} of ${about.maxAttempts} attempts left. Your best score counts.`}
               </li>
+              {locked(about) && (
+                <li>
+                  <span>📷</span> Camera required. Stay in fullscreen until the finish time. No shortcuts. Answer only the questions on this paper.
+                </li>
+              )}
               <li>
                 <span>💾</span> Every answer saves automatically. If you lose connection, come back and press Resume.
               </li>
@@ -250,6 +266,7 @@ function StudentCard({
       </div>
       {row.inProgressAttemptId && <p className="aq-callout">You have an attempt in progress. Resume before the timer runs out.</p>}
       {row.resultsMessage && !row.best && <p className="aq-callout">Submitted ✓ {row.resultsMessage}</p>}
+      {row.best?.voided && <p className="aq-callout">Disqualified</p>}
       {row.best?.passed === true && <p className="aq-pass">🎉 Passed</p>}
       <div className="aq-card-actions">
         {row.phase === 'OPEN' && row.inProgressAttemptId ? (
@@ -404,26 +421,7 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
     [attemptId, onFinished],
   );
 
-  // Keyboard: A–H pick, ←/→ move, F flags.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (confirming || (event.target as HTMLElement)?.closest('input, textarea, select')) return;
-      const key = event.key.toUpperCase();
-      const choiceIndex = LETTERS.indexOf(key);
-      if (choiceIndex >= 0 && choiceIndex < question.choices.length && key.length === 1) choose(question.id, question.choices[choiceIndex]!.id);
-      else if (event.key === 'ArrowRight') setIndex((value) => Math.min(total - 1, value + 1));
-      else if (event.key === 'ArrowLeft') setIndex((value) => Math.max(0, value - 1));
-      else if (key === 'F')
-        setFlagged((current) => {
-          const next = new Set(current);
-          if (next.has(question.id)) next.delete(question.id);
-          else next.add(question.id);
-          return next;
-        });
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [choose, confirming, question, total]);
+  // Sitting uses on-screen controls only.
 
   const low = remaining !== null && remaining < 60_000;
   const warn = remaining !== null && remaining < 5 * 60_000;
@@ -537,7 +535,7 @@ function ExamRoom({ view, offset, onFinished }: { view: AttemptView; offset: num
               </button>
             )}
           </div>
-          {question.type !== 'STRUCTURED' && <p className="aq-keys">Tip: press A–{LETTERS[question.choices.length - 1]} to answer, ← → to move, F to flag.</p>}
+          {question.type !== 'STRUCTURED' && <p className="aq-keys">Choose an answer on screen. Keyboard shortcuts are off.</p>}
           {error && <Banner error={error} />}
         </main>
 
@@ -682,18 +680,31 @@ export function LiveAttemptReview({ attemptId }: { attemptId: string }) {
     );
   }
 
+  if (view.attempt.status === 'VOIDED') {
+    return (
+      <div className="lp-page aq-rv">
+        <EmptyState title="This sitting was disqualified">
+          {view.resultsMessage ?? 'This attempt scored zero and cannot be resumed.'}
+        </EmptyState>
+        <Link className="lp-outline" href={STUDENT_BASE}>
+          ← All quizzes &amp; exams
+        </Link>
+      </div>
+    );
+  }
+
   if (view.attempt.status === 'IN_PROGRESS') {
     return (
       <div className="lp-page aq-rv">
         <EmptyState
           title="This attempt is still running"
           action={
-            <Link className="lp-primary" href={STUDENT_BASE}>
-              Go back and resume →
+            <Link className="lp-primary" href={sitHref(view.attempt.id)}>
+              Return to the sitting →
             </Link>
           }
         >
-          Hand it in first. Your review appears here as soon as it is marked.
+          This sitting stays open until the finish time. Your review appears here after the paper submits itself.
         </EmptyState>
       </div>
     );
@@ -716,8 +727,7 @@ export function LiveAttemptReview({ attemptId }: { attemptId: string }) {
 
   async function sitAgain() {
     await action.run(async () => {
-      const next = await startAttempt(assessment.id);
-      setSitting({ view: next, offset: new Date(next.attempt.serverNow).getTime() - Date.now() });
+      router.push(beginSitHref(assessment.id));
     });
     setConfirmRetry(false);
   }

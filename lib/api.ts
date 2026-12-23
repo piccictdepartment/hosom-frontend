@@ -2,8 +2,47 @@
 import type { RoleSlug } from './demo-data';
 import { uploadFetch } from './upload-tracker';
 
-export const API_BASE_URL =
+const CONFIGURED_API_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://localhost:4000';
+
+function isLocalNetworkHost(host: string) {
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    /^10(?:\.\d{1,3}){3}$/.test(host) ||
+    /^192\.168(?:\.\d{1,3}){2}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])(?:\.\d{1,3}){2}$/.test(host)
+  );
+}
+
+/** Resolve the backend origin. On a LAN page, follow the host the browser already opened. */
+export function getApiBaseUrl() {
+  if (typeof window === 'undefined') return CONFIGURED_API_URL;
+
+  // The local HTTPS gateway serves the app and proxies /api on the same origin.
+  if (window.location.protocol === 'https:') return window.location.origin;
+
+  try {
+    const configured = new URL(CONFIGURED_API_URL);
+    const pageHost = window.location.hostname;
+    if (
+      isLocalNetworkHost(configured.hostname) &&
+      isLocalNetworkHost(pageHost) &&
+      configured.hostname !== pageHost
+    ) {
+      configured.hostname = pageHost;
+      return configured.toString().replace(/\/+$/, '');
+    }
+  } catch {
+    // Keep the configured URL when it is not a valid absolute origin.
+  }
+
+  return CONFIGURED_API_URL;
+}
+
+export const API_BASE_URL = CONFIGURED_API_URL;
 
 export const TOKEN_STORAGE_KEY = 'hosom_auth_token';
 export const DEMO_MODE_STORAGE_KEY = 'hosom_demo_mode';
@@ -690,9 +729,10 @@ export async function apiRequest<T>(
   let response: Response;
 
   try {
+    const apiBaseUrl = getApiBaseUrl();
     response = formDataBody
-      ? await uploadFetch(`${API_BASE_URL}${path}`, { method: options.method ?? 'POST', headers, body: formDataBody })
-      : await fetch(`${API_BASE_URL}${path}`, {
+      ? await uploadFetch(`${apiBaseUrl}${path}`, { method: options.method ?? 'POST', headers, body: formDataBody })
+      : await fetch(`${apiBaseUrl}${path}`, {
           method: options.method ?? 'GET',
           headers,
           body: requestBody,
@@ -704,7 +744,7 @@ export async function apiRequest<T>(
     throw new ApiClientError(
       0,
       'NETWORK_ERROR',
-      `Could not reach backend server at ${API_BASE_URL}. Make sure hosom-backend is running.`,
+      `Could not reach backend server at ${getApiBaseUrl()}. Make sure hosom-backend is running.`,
     );
   }
 
@@ -935,7 +975,7 @@ export async function updateMyProfile(input: UserProfileInput): Promise<AuthUser
 export async function uploadMyProfileImage(file: File, token: string): Promise<AuthUser> {
   const form = new FormData();
   form.append('file', file);
-  const response = await uploadFetch(`${API_BASE_URL}/api/users/me/profile-image`, {
+  const response = await uploadFetch(`${getApiBaseUrl()}/api/users/me/profile-image`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: form,
@@ -953,7 +993,7 @@ export async function uploadMyProfileImage(file: File, token: string): Promise<A
 }
 
 export async function getMyProfileImage(token: string): Promise<Blob | null> {
-  const response = await fetch(`${API_BASE_URL}/api/users/me/profile-image`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/users/me/profile-image`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (response.status === 404) return null;

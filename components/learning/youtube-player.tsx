@@ -54,6 +54,21 @@ const STATE_NAMES: Record<number, PlayerStateName> = {
   5: 'CUED',
 };
 
+/** YouTube attaches control methods only after the iframe handshake (`initialDelivery`). */
+function isPlayerApiReady(player: YouTubePlayer | null | undefined): player is YouTubePlayer {
+  return Boolean(
+    player &&
+      typeof player.getCurrentTime === 'function' &&
+      typeof player.getDuration === 'function' &&
+      typeof player.getPlayerState === 'function' &&
+      typeof player.getPlaybackRate === 'function' &&
+      typeof player.setPlaybackRate === 'function' &&
+      typeof player.seekTo === 'function' &&
+      typeof player.playVideo === 'function' &&
+      typeof player.pauseVideo === 'function',
+  );
+}
+
 let apiPromise: Promise<YouTubeNamespace> | null = null;
 
 function loadYouTubeApi() {
@@ -162,6 +177,7 @@ export function YoutubeLessonPlayer({
     host.replaceChildren(mount);
 
     async function sendHeartbeat(player: YouTubePlayer, force = false, reportedTime?: number) {
+      if (!isPlayerApiReady(player)) return;
       const now = Date.now();
       if (!force && now - lastSentRef.current < 7000) return;
       lastSentRef.current = now;
@@ -210,6 +226,7 @@ export function YoutubeLessonPlayer({
     }
 
     function enforceRules(player: YouTubePlayer) {
+      if (!isPlayerApiReady(player)) return;
       if (player.getPlaybackRate() !== 1) player.setPlaybackRate(1);
       const current = player.getCurrentTime() || 0;
       if (current > 0.35) lastKnownTimeRef.current = current;
@@ -231,37 +248,44 @@ export function YoutubeLessonPlayer({
         playerRef.current = new YT.Player(mount, {
           events: {
             onReady: (event) => {
-              const iframe = event.target.getIframe?.() ?? mount;
+              if (cancelled) return;
+              const player = event.target;
+              const iframe = player.getIframe?.() ?? mount;
               applyYoutubeEmbedLock(iframe);
-              event.target.setPlaybackRate(1);
-              if (startAt > 0) event.target.seekTo(startAt, true);
+              if (!isPlayerApiReady(player)) return;
+              player.setPlaybackRate(1);
+              if (startAt > 0) player.seekTo(startAt, true);
               setReady(true);
-              void sendHeartbeat(event.target, true);
+              void sendHeartbeat(player, true);
+              if (tick) window.clearInterval(tick);
+              tick = window.setInterval(() => {
+                const current = playerRef.current;
+                if (!isPlayerApiReady(current)) return;
+                enforceRules(current);
+                void sendHeartbeat(current);
+              }, 1000);
             },
             onStateChange: (event) => {
+              if (!isPlayerApiReady(event.target)) return;
               if (event.data === 1) event.target.setPlaybackRate(1);
               setPlaying(event.data === 1);
               void sendHeartbeat(event.target, true);
             },
             onPlaybackRateChange: (event) => {
+              if (!isPlayerApiReady(event.target)) return;
               if (event.data !== 1) event.target.setPlaybackRate(1);
             },
             onError: () => setError('This YouTube lesson could not be played. Ask your lecturer to check that embedding is allowed.'),
           },
         });
-        tick = window.setInterval(() => {
-          const player = playerRef.current;
-          if (!player) return;
-          enforceRules(player);
-          void sendHeartbeat(player);
-        }, 1000);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'The YouTube player could not be loaded.');
       });
 
     function onHidden() {
-      if (document.hidden) playerRef.current?.pauseVideo();
+      const player = playerRef.current;
+      if (document.hidden && isPlayerApiReady(player)) player.pauseVideo();
     }
     document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('blur', onHidden);
@@ -273,11 +297,24 @@ export function YoutubeLessonPlayer({
       window.removeEventListener('blur', onHidden);
       const player = playerRef.current;
       if (player) {
-        const playerTime = player.getCurrentTime() || 0;
-        const closeTime = playerTime > 0.35 || lastKnownTimeRef.current <= 0.35 ? playerTime : lastKnownTimeRef.current;
-        void sendHeartbeat(player, true, closeTime);
+        if (isPlayerApiReady(player)) {
+          const playerTime = player.getCurrentTime() || 0;
+          const closeTime = playerTime > 0.35 || lastKnownTimeRef.current <= 0.35 ? playerTime : lastKnownTimeRef.current;
+          void sendHeartbeat(player, true, closeTime);
+        } else if (lastKnownTimeRef.current > 0) {
+          void reportWatchProgress(materialId, {
+            currentTime: lastKnownTimeRef.current,
+            duration: watchRef.current?.durationSeconds ?? initialWatch?.durationSeconds ?? null,
+            state: 'PAUSED',
+            playbackRate: 1,
+          }).catch(() => undefined);
+        }
+        try {
+          player.destroy();
+        } catch {
+          // The iframe may already be gone during navigation or Fast Refresh.
+        }
       }
-      player?.destroy();
       playerRef.current = null;
       setPlaying(false);
       setReady(false);
@@ -292,14 +329,14 @@ export function YoutubeLessonPlayer({
 
   function togglePlayback() {
     const player = playerRef.current;
-    if (!player) return;
+    if (!isPlayerApiReady(player)) return;
     if (player.getPlayerState() === 1) player.pauseVideo();
     else player.playVideo();
   }
 
   function seekWithinProgress(seconds: number, warnIfClamped = false) {
     const player = playerRef.current;
-    if (!player) return;
+    if (!isPlayerApiReady(player)) return;
     const durationSeconds = player.getDuration() || duration || 0;
     const completed = Boolean(watchRef.current?.completedAt);
     const frontier = completed ? durationSeconds : Math.min(durationSeconds || allowedRef.current, allowedRef.current);
