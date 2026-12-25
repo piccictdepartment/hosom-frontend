@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { fetchProtectedBlob } from '@/lib/learning-api';
 import { loadPdfjs } from '@/lib/pdf';
@@ -280,7 +281,7 @@ export function PdfViewer({ url, title }: { url: string; title: string }) {
       <div className="pdf-toolbar">
         <div className="pdf-toolbar-group">
           <button type="button" className="ll-btn" onClick={() => goTo(page - 1)} disabled={status !== 'ready' || page <= 1}>
-            Previous
+            <ChevronLeft size={16} aria-hidden="true" /> Previous
           </button>
           <label className="pdf-page-jump">
             Page
@@ -296,16 +297,16 @@ export function PdfViewer({ url, title }: { url: string; title: string }) {
             of {pageCount || '—'}
           </label>
           <button type="button" className="ll-btn" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || page >= pageCount}>
-            Next
+            Next <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
         <div className="pdf-toolbar-group">
           <button type="button" className="ll-btn" onClick={() => setZoom((value) => Math.max(MIN_ZOOM, value - ZOOM_STEP))} disabled={status !== 'ready' || zoom <= MIN_ZOOM}>
-            Zoom out
+            <ZoomOut size={16} aria-hidden="true" /> Zoom out
           </button>
           <span className="pdf-zoom">{Math.round(zoom * 100)}%</span>
           <button type="button" className="ll-btn" onClick={() => setZoom((value) => Math.min(MAX_ZOOM, value + ZOOM_STEP))} disabled={status !== 'ready' || zoom >= MAX_ZOOM}>
-            Zoom in
+            <ZoomIn size={16} aria-hidden="true" /> Zoom in
           </button>
           <button
             type="button"
@@ -316,7 +317,7 @@ export function PdfViewer({ url, title }: { url: string; title: string }) {
             }}
             aria-pressed={expanded}
           >
-            {expanded ? 'Exit expand' : 'Expand'}
+            {expanded ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />} {expanded ? 'Exit expand' : 'Expand'}
           </button>
         </div>
       </div>

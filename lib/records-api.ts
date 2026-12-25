@@ -38,8 +38,10 @@ export interface RecordApprovalLogItem {
 }
 
 export interface RecordDocumentItem {
+  kept: boolean;
   id: string;
-  recordId: string;
+  recordId: string | null;
+  sourceTitle: string | null;
   originalName: string;
   fileName: string;
   storageKey: string;
@@ -47,6 +49,32 @@ export interface RecordDocumentItem {
   mimeType: string;
   sizeBytes: number;
   createdAt: string;
+}
+
+export type KeptDocument = RecordDocumentItem & { record: Pick<RecordItem, 'id' | 'title' | 'category' | 'otherCategory'> | null };
+
+export async function listKeptDocuments(): Promise<KeptDocument[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/kept-documents`, { headers: getAuthHeaders(), cache: 'no-store' });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json?.error?.message || 'Failed to load kept documents');
+  return json.data;
+}
+
+export async function keepRecordDocuments(id: string): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/${id}/keep-documents`, { method: 'POST', headers: getAuthHeaders() });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json?.error?.message || 'Failed to keep documents');
+}
+
+export async function downloadRecordDocument(doc: RecordDocumentItem): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}${doc.fileUrl}?download=1`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('Failed to download document');
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = doc.originalName;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export interface RecordCreator {

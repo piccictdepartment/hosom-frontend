@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { PortalSection } from '@/components/portal/portal-section';
+import { AdministrationDocuments } from '@/components/portal/administration-documents';
 
 export const metadata: Metadata = { title: 'Documents · Administration' };
 
 export default function DocumentsPage() {
-  return <PortalSection role="administration" section="Documents" />;
+  return <AdministrationDocuments />;
 }

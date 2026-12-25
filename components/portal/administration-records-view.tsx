@@ -4,7 +4,6 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  FileText,
   FolderOpen,
   Paperclip,
   Pencil,
@@ -28,17 +27,19 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { getApiBaseUrl, type BackendRole } from '@/lib/api';
+import { type BackendRole } from '@/lib/api';
 import {
   createRecord,
   deleteRecord,
   listRecords,
+  keepRecordDocuments,
   sendRecord,
   updateRecord,
   type RecordCategory,
   type RecordItem,
   type RecordStatus,
 } from '@/lib/records-api';
+import { RecordDocumentAction } from './record-document-action';
 
 const CATEGORY_OPTIONS: { value: RecordCategory; label: string }[] = [
   { value: 'BOARD_DECISIONS', label: 'Board-Decisions' },
@@ -90,6 +91,7 @@ export function AdministrationRecordsView() {
   const [editingRecord, setEditingRecord] = useState<RecordItem | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [keepingId, setKeepingId] = useState<string | null>(null);
   const [sendTarget, setSendTarget] = useState<RecordItem | null>(null);
   const [sendNote, setSendNote] = useState('');
   const [sending, setSending] = useState(false);
@@ -163,7 +165,7 @@ export function AdministrationRecordsView() {
   }
 
   async function handleDelete(record: RecordItem) {
-    if (!window.confirm(`Delete record "${record.title}"? This cannot be undone.`)) {
+    if (!window.confirm(`Delete record "${record.title}"? Kept documents will remain in Documents. Other attachments will be deleted. This cannot be undone.`)) {
       return;
     }
     try {
@@ -177,6 +179,19 @@ export function AdministrationRecordsView() {
       setError(err instanceof Error ? err.message : 'Failed to delete record');
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function handleKeep(record: RecordItem) {
+    try {
+      setKeepingId(record.id);
+      setError(null);
+      await keepRecordDocuments(record.id);
+      await loadRecords();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to keep documents');
+    } finally {
+      setKeepingId(null);
     }
   }
 
@@ -464,6 +479,16 @@ export function AdministrationRecordsView() {
                               type="button"
                               variant="outline"
                               size="sm"
+                              disabled={keepingId === record.id || !record.documents.some((doc) => !doc.kept)}
+                              onClick={() => void handleKeep(record)}
+                              title="Keep attached documents in Administration Documents"
+                            >
+                              {keepingId === record.id ? 'Keeping…' : record.documents.length > 0 && record.documents.every((doc) => doc.kept) ? 'Kept' : 'Keep doc(s)'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
                               disabled={
                                 record.status !== 'DRAFT' &&
                                 record.status !== 'REVERTED_TO_ADMIN'
@@ -523,16 +548,7 @@ export function AdministrationRecordsView() {
                                   ) : (
                                     <div className="flex flex-col gap-1">
                                       {record.documents.map((doc) => (
-                                        <a
-                                          key={doc.id}
-                                          href={`${getApiBaseUrl()}${doc.fileUrl}`}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
-                                        >
-                                          <FileText className="h-3.5 w-3.5 shrink-0" />
-                                          <span>{doc.originalName}</span>
-                                        </a>
+                                        <RecordDocumentAction key={doc.id} document={doc} onError={setError} />
                                       ))}
                                     </div>
                                   )}
