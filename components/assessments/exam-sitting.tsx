@@ -21,7 +21,7 @@ import {
   type AttemptView,
   type StudentAssessment,
 } from '@/lib/assessments-api';
-import { cameraErrorMessage, capSender, captureJpeg, openExamCamera, stopStream, wsUrl } from '@/lib/proctoring';
+import { cameraErrorMessage, capSender, captureJpeg, createIceQueue, openExamCamera, openExamScreen, screenErrorMessage, stopStream, wsUrl } from '@/lib/proctoring';
 import { KindBadge } from './staff-assessments';
 import './assessments.css';
 
@@ -42,7 +42,10 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
   const [starting, setStarting] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const liveVideoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
   useEffect(() => {
     if (attemptId) {
@@ -80,7 +83,8 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
   async function enableCamera() {
     try {
       const stream = await openExamCamera();
-      streamRef.current = stream;
+      cameraStreamRef.current = stream;
+      setCameraStream(stream);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
@@ -93,9 +97,12 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
   }
 
   async function begin() {
-    if (!videoRef.current || !streamRef.current) return;
+    if (!videoRef.current || !cameraStreamRef.current) return;
     setStarting(true);
     try {
+      const screen = await openExamScreen();
+      screenStreamRef.current = screen;
+      setScreenStream(screen);
       const still = await captureJpeg(videoRef.current);
       let next = view;
       if (!next && assessmentId) next = await startAttempt(assessmentId);
@@ -105,13 +112,20 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
       setView(next);
       setConsent(true);
     } catch (err) {
-      setError(errorMessage(err));
+      stopStream(screenStreamRef.current);
+      screenStreamRef.current = null;
+      setScreenStream(null);
+      const msg = err instanceof Error && err.message.startsWith('SCREEN_') ? screenErrorMessage(err) : errorMessage(err);
+      setError(msg);
     } finally {
       setStarting(false);
     }
   }
 
-  useEffect(() => () => stopStream(streamRef.current), []);
+  useEffect(() => () => {
+    stopStream(cameraStreamRef.current);
+    stopStream(screenStreamRef.current);
+  }, []);
 
   if (error && !view && !paper) {
     return (
@@ -142,7 +156,7 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
       <div className="aq-lock-gate">
         <KindBadge kind={kind} />
         <h1>{title}</h1>
-        <p>Camera is required. Stay in fullscreen until the finish time. There are no keyboard shortcuts. Answer the questions on this paper only. The paper submits itself when time runs out.</p>
+        <p>Camera and screen sharing are required. Your lecturer receives a live 360p view with your camera and exam screen side by side. Stay in fullscreen until the finish time. There are no keyboard shortcuts.</p>
         <video ref={videoRef} className="aq-cam-preview" muted playsInline autoPlay />
         <Banner error={error} />
         <div className="lp-actions">
@@ -152,7 +166,7 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
             </button>
           ) : (
             <button className="lp-primary" disabled={starting} onClick={() => void begin()}>
-              {starting ? 'Starting…' : 'I agree — start sitting'}
+              {starting ? 'Starting…' : 'Share screen and start sitting'}
             </button>
           )}
         </div>
@@ -165,10 +179,17 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
   return (
     <LockedExamRoom
       view={view}
-      stream={streamRef.current}
+      cameraStream={cameraStream}
+      screenStream={screenStream}
       videoRef={liveVideoRef}
-      onStream={(stream) => {
-        streamRef.current = stream;
+      onCameraStream={(stream) => {
+        cameraStreamRef.current = stream;
+        setCameraStream(stream);
+      }}
+      onScreenStream={(stream) => {
+        if (screenStreamRef.current !== stream) stopStream(screenStreamRef.current);
+        screenStreamRef.current = stream;
+        setScreenStream(stream);
       }}
       onView={setView}
       onFinished={(next) => router.replace(reviewHref(next.attempt.id))}
@@ -178,16 +199,20 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
 
 function LockedExamRoom({
   view,
-  stream,
+  cameraStream,
+  screenStream,
   videoRef,
-  onStream,
+  onCameraStream,
+  onScreenStream,
   onView,
   onFinished,
 }: {
   view: AttemptView;
-  stream: MediaStream | null;
+  cameraStream: MediaStream | null;
+  screenStream: MediaStream | null;
   videoRef: RefObject<HTMLVideoElement | null>;
-  onStream: (stream: MediaStream | null) => void;
+  onCameraStream: (stream: MediaStream | null) => void;
+  onScreenStream: (stream: MediaStream | null) => void;
   onView: (view: AttemptView) => void;
   onFinished: (view: AttemptView) => void;
 }) {
@@ -202,7 +227,8 @@ function LockedExamRoom({
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [locked, setLocked] = useState('');
   const [error, setError] = useState('');
-  const [cameraLive, setCameraLive] = useState(Boolean(stream?.getVideoTracks().some((track) => track.readyState === 'live')));
+  const [cameraLive, setCameraLive] = useState(Boolean(cameraStream?.getVideoTracks().some((track) => track.readyState === 'live')));
+  const [screenLive, setScreenLive] = useState(Boolean(screenStream?.getVideoTracks().some((track) => track.readyState === 'live')));
   const hadFullscreen = useRef(false);
   const doneRef = useRef(false);
   const tick = useNow(1000);
@@ -211,7 +237,7 @@ function LockedExamRoom({
   const remaining = tick ? new Date(view.attempt.dueAt).getTime() - (tick + offsetRef.current) : null;
   const pcMap = useRef(new Map<string, RTCPeerConnection>());
   const socketRef = useRef<WebSocket | null>(null);
-  const answeringLocked = Boolean(locked) || (cameraRequired && !cameraLive);
+  const answeringLocked = Boolean(locked) || (cameraRequired && (!cameraLive || !screenLive));
 
   useEffect(() => {
     setAnswer(question?.selectedChoiceId ?? null);
@@ -219,11 +245,11 @@ function LockedExamRoom({
   }, [question?.id, question?.selectedChoiceId, question?.textAnswer]);
 
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream;
+    if (videoRef.current && cameraStream) {
+      videoRef.current.srcObject = cameraStream;
       void videoRef.current.play().catch(() => undefined);
     }
-    const track = stream?.getVideoTracks()[0];
+    const track = cameraStream?.getVideoTracks()[0];
     const onEnded = () => {
       setCameraLive(false);
       setLocked('Camera stopped. Allow the camera again to keep sitting.');
@@ -231,7 +257,18 @@ function LockedExamRoom({
     };
     track?.addEventListener('ended', onEnded);
     return () => track?.removeEventListener('ended', onEnded);
-  }, [stream, videoRef, view.attempt.id]);
+  }, [cameraStream, videoRef, view.attempt.id]);
+
+  useEffect(() => {
+    const track = screenStream?.getVideoTracks()[0];
+    const onEnded = () => {
+      setScreenLive(false);
+      setLocked('Screen sharing stopped. Share your screen again to continue.');
+      void recordSittingEvent(view.attempt.id, 'SCREEN_LOST').catch(() => undefined);
+    };
+    track?.addEventListener('ended', onEnded);
+    return () => track?.removeEventListener('ended', onEnded);
+  }, [screenStream, view.attempt.id]);
 
   const finish = useCallback(async () => {
     if (doneRef.current) return;
@@ -276,9 +313,23 @@ function LockedExamRoom({
         void recordSittingEvent(view.attempt.id, 'SHORTCUT', { key: event.key }).catch(() => undefined);
       }
     };
+    const notifyFocusLoss = (title: string, body: string) => {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (Notification.permission === 'granted') {
+        try {
+          new Notification(title, { body });
+        } catch {
+          // Ignore notification errors in restricted contexts.
+        }
+      }
+    };
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      void Notification.requestPermission().catch(() => undefined);
+    }
     const onVis = () => {
       if (document.hidden) {
         setLocked('Return to the exam room.');
+        notifyFocusLoss('Exam focus lost', 'Return to the exam room immediately.');
         void recordSittingEvent(view.attempt.id, 'LEAVE').catch(() => undefined);
       } else if (cameraLive) {
         setLocked('');
@@ -292,6 +343,7 @@ function LockedExamRoom({
       }
       if (!hadFullscreen.current) return;
       setLocked('Stay in fullscreen to keep answering.');
+      notifyFocusLoss('Fullscreen exited', 'Stay in fullscreen to keep answering.');
       void recordSittingEvent(view.attempt.id, 'FULLSCREEN_EXIT').catch(() => undefined);
     };
     const onPop = () => {
@@ -342,9 +394,10 @@ function LockedExamRoom({
   }, [cameraLive, videoRef, view.attempt.id]);
 
   useEffect(() => {
-    if (!stream) return;
+    if (!cameraStream || !screenStream) return;
     let stopped = false;
     let retry = 0;
+    const iceQueues = new Map<string, ReturnType<typeof createIceQueue>>();
     const connect = () => {
       if (stopped) return;
       const socket = new WebSocket(wsUrl());
@@ -359,7 +412,9 @@ function LockedExamRoom({
           pcMap.current.get(message.watcherId)?.close();
           const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
           pcMap.current.set(message.watcherId, pc);
-          stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+          iceQueues.set(message.watcherId, createIceQueue(pc));
+          cameraStream.getVideoTracks().forEach((track) => pc.addTrack(track, cameraStream));
+          screenStream.getVideoTracks().forEach((track) => pc.addTrack(track, screenStream));
           pc.onicecandidate = (ice) => {
             if (ice.candidate && socket.readyState === WebSocket.OPEN) {
               socket.send(JSON.stringify({ type: 'ice', to: message.watcherId, attemptId: view.attempt.id, candidate: ice.candidate }));
@@ -374,10 +429,14 @@ function LockedExamRoom({
           });
         }
         if (message.type === 'answer' && message.from && message.sdp) {
-          void pcMap.current.get(message.from)?.setRemoteDescription(message.sdp);
+          const pc = pcMap.current.get(message.from);
+          const queue = iceQueues.get(message.from);
+          if (pc) {
+            void pc.setRemoteDescription(message.sdp).then(() => queue?.flush());
+          }
         }
         if (message.type === 'ice' && message.from && message.candidate) {
-          void pcMap.current.get(message.from)?.addIceCandidate(message.candidate);
+          void iceQueues.get(message.from)?.add(message.candidate);
         }
       });
       socket.addEventListener('close', () => {
@@ -393,12 +452,12 @@ function LockedExamRoom({
       pcMap.current.forEach((pc) => pc.close());
       pcMap.current.clear();
     };
-  }, [stream, view.attempt.id]);
+  }, [cameraStream, screenStream, view.attempt.id]);
 
   async function restoreCamera() {
     try {
       const next = await openExamCamera();
-      onStream(next);
+      onCameraStream(next);
       setCameraLive(true);
       setLocked('');
       if (videoRef.current) {
@@ -409,6 +468,17 @@ function LockedExamRoom({
       await uploadSittingSnapshot(view.attempt.id, still, 'leave');
     } catch (err) {
       setLocked(cameraErrorMessage(err));
+    }
+  }
+
+  async function restoreScreen() {
+    try {
+      const next = await openExamScreen();
+      onScreenStream(next);
+      setScreenLive(true);
+      setLocked('');
+    } catch (err) {
+      setLocked(screenErrorMessage(err));
     }
   }
 
@@ -462,6 +532,13 @@ function LockedExamRoom({
         <div className="lp-actions">
           <button className="lp-primary" onClick={() => void restoreCamera()}>
             Restore camera
+          </button>
+        </div>
+      )}
+      {!screenLive && (
+        <div className="lp-actions">
+          <button className="lp-primary" onClick={() => void restoreScreen()}>
+            Restore screen sharing
           </button>
         </div>
       )}
@@ -535,9 +612,15 @@ function LockedExamRoom({
             >
               {flagged.has(question.id) ? 'Flagged' : 'Flag for review'}
             </button>
-            <button className="lp-primary" disabled={index >= total - 1 || answeringLocked} onClick={() => void go(index + 1)}>
-              Next
-            </button>
+            {index >= total - 1 ? (
+              <button className="lp-primary" disabled={answeringLocked} onClick={() => void finish()}>
+                Finish &amp; Submit
+              </button>
+            ) : (
+              <button className="lp-primary" disabled={answeringLocked} onClick={() => void go(index + 1)}>
+                Next
+              </button>
+            )}
           </div>
         </main>
         <aside className="aq-room-map">

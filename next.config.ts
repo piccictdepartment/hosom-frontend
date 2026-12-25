@@ -4,6 +4,13 @@ import type { NextConfig } from 'next';
 function getLanDevOrigins(): string[] {
   const origins = new Set<string>();
 
+  // Prefer an explicit value for machines whose network address changes while
+  // Next is running (or whose interfaces are hidden from the dev process).
+  for (const host of (process.env.HOSOM_LAN_HOSTS ?? '').split(',')) {
+    const value = host.trim().toLowerCase();
+    if (value) origins.add(value);
+  }
+
   for (const addresses of Object.values(networkInterfaces())) {
     for (const address of addresses ?? []) {
       const family = String(address.family);

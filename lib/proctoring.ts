@@ -3,10 +3,20 @@ import { getApiBaseUrl, getStoredToken } from './api';
 export const CAMERA_CONSTRAINTS: MediaStreamConstraints = {
   audio: false,
   video: {
-    width: { ideal: 640, max: 640 },
-    height: { ideal: 360, max: 360 },
+    width: { ideal: 320, max: 320 },
+    height: { ideal: 240, max: 240 },
     frameRate: { ideal: 15, max: 15 },
     facingMode: 'user',
+  },
+};
+
+/** Kept deliberately small (240p) for reliable live proctoring. */
+export const SCREEN_CONSTRAINTS: DisplayMediaStreamOptions = {
+  audio: false,
+  video: {
+    width: { ideal: 320, max: 320 },
+    height: { ideal: 240, max: 240 },
+    frameRate: { ideal: 15, max: 15 },
   },
 };
 
@@ -65,6 +75,74 @@ export async function openExamCamera() {
   }
 }
 
+export async function openExamScreen() {
+  if (insecureCameraPage()) throw new Error('INSECURE_CONTEXT');
+  if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('SCREEN_UNAVAILABLE');
+  try {
+    return await navigator.mediaDevices.getDisplayMedia(SCREEN_CONSTRAINTS);
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'AbortError')) throw new Error('SCREEN_PERMISSION_DENIED');
+    throw error;
+  }
+}
+
+export function screenErrorMessage(error: unknown) {
+  const name = error instanceof Error ? error.message : error instanceof DOMException ? error.name : '';
+  if (name === 'INSECURE_CONTEXT') return 'Screen sharing needs a secure HTTPS page. Open the secure exam link and try again.';
+  if (name === 'SCREEN_UNAVAILABLE') return 'This browser cannot share your screen. Use a current browser over HTTPS and try again.';
+  if (name === 'SCREEN_PERMISSION_DENIED' || name === 'NotAllowedError' || name === 'AbortError') return 'Screen sharing is required. Choose the screen or browser tab containing this exam, then select Share.';
+  return 'Could not start screen sharing. Please try again.';
+}
+
+export type CompositeStream = { stream: MediaStream; stop: () => void };
+
+/** Produces one 640×360 stream: webcam left, shared screen right. */
+export async function createProctoringComposite(camera: MediaStream, screen: MediaStream): Promise<CompositeStream> {
+  const makeVideo = (stream: MediaStream) => {
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+    return video;
+  };
+  const cameraVideo = makeVideo(camera);
+  const screenVideo = makeVideo(screen);
+  await Promise.all([cameraVideo.play(), screenVideo.play()]);
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 360;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not prepare the proctoring video');
+  let timer = 0;
+  let stopped = false;
+  const drawCover = (video: HTMLVideoElement, x: number) => {
+    const sourceWidth = video.videoWidth || 320;
+    const sourceHeight = video.videoHeight || 360;
+    const scale = Math.max(320 / sourceWidth, 360 / sourceHeight);
+    const width = sourceWidth * scale;
+    const height = sourceHeight * scale;
+    context.drawImage(video, x + (320 - width) / 2, (360 - height) / 2, width, height);
+  };
+  const render = () => {
+    if (stopped) return;
+    context.fillStyle = '#020617';
+    context.fillRect(0, 0, 640, 360);
+    drawCover(cameraVideo, 0);
+    drawCover(screenVideo, 320);
+    context.fillStyle = 'rgba(2, 6, 23, .72)';
+    context.fillRect(0, 0, 320, 22);
+    context.fillRect(320, 0, 320, 22);
+    context.fillStyle = '#fff';
+    context.font = '11px sans-serif';
+    context.fillText('CAMERA', 8, 15);
+    context.fillText('SCREEN', 328, 15);
+  };
+  render();
+  timer = window.setInterval(render, 1000 / 15);
+  const stream = canvas.captureStream(15);
+  return { stream, stop: () => { stopped = true; window.clearInterval(timer); stream.getTracks().forEach((track) => track.stop()); cameraVideo.srcObject = null; screenVideo.srcObject = null; } };
+}
+
 export function stopStream(stream: MediaStream | null) {
   stream?.getTracks().forEach((track) => track.stop());
 }
@@ -88,4 +166,24 @@ export function capSender(pc: RTCPeerConnection) {
     params.encodings = [{ maxBitrate: 250_000, maxFramerate: 15, scaleResolutionDownBy: 1 }];
     void sender.setParameters(params).catch(() => undefined);
   }
+}
+
+/** Buffers ICE candidates until remoteDescription is set so early candidates are never dropped. */
+export function createIceQueue(pc: RTCPeerConnection) {
+  const pending: RTCIceCandidateInit[] = [];
+  let ready = false;
+  return {
+    add(candidate: RTCIceCandidateInit) {
+      if (ready) return pc.addIceCandidate(candidate).catch(() => undefined);
+      pending.push(candidate);
+      return Promise.resolve();
+    },
+    async flush() {
+      ready = true;
+      while (pending.length) {
+        const next = pending.shift()!;
+        await pc.addIceCandidate(next).catch(() => undefined);
+      }
+    },
+  };
 }
