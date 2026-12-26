@@ -40,6 +40,7 @@ export function LiveInvigilation({ assessmentId }: { assessmentId: string }) {
   const [focus, setFocus] = useState<string | null>(null);
   const [resolution, setResolution] = useState<ResolutionOption>('240p');
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
+  const [endedAttempts, setEndedAttempts] = useState<Set<string>>(new Set());
   const seenFlags = useRef(new Map<string, boolean>());
   const cameraVideos = useRef(new Map<string, HTMLVideoElement | null>());
   const screenVideos = useRef(new Map<string, HTMLVideoElement | null>());
@@ -102,10 +103,10 @@ export function LiveInvigilation({ assessmentId }: { assessmentId: string }) {
       void Notification.requestPermission().catch(() => undefined);
     }
     const timer = window.setInterval(() => {
-      void desk.reload();
-    }, 5000);
+      void reloadRef.current();
+    }, 1000);
     return () => window.clearInterval(timer);
-  }, [desk]);
+  }, []);
 
   useEffect(() => {
     const sitters = desk.data?.sitters;
@@ -154,6 +155,15 @@ export function LiveInvigilation({ assessmentId }: { assessmentId: string }) {
           socket?.send(JSON.stringify({ type: 'watch', assessmentId }));
           return;
         }
+        if (message.type === 'publisher-joined' && message.attemptId) {
+          setEndedAttempts((current) => {
+            if (!current.has(message.attemptId!)) return current;
+            const next = new Set(current);
+            next.delete(message.attemptId!);
+            return next;
+          });
+          return;
+        }
         if (message.type === 'offer' && message.attemptId && message.from && message.sdp) {
           peers.current.get(message.attemptId)?.close();
           const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
@@ -185,6 +195,7 @@ export function LiveInvigilation({ assessmentId }: { assessmentId: string }) {
           void iceQueues.get(message.attemptId)?.add(message.candidate);
         }
         if (message.type === 'publisher-left' && message.attemptId) {
+          setEndedAttempts((current) => new Set(current).add(message.attemptId!));
           peers.current.get(message.attemptId)?.close();
           peers.current.delete(message.attemptId);
           iceQueues.delete(message.attemptId);
@@ -201,7 +212,6 @@ export function LiveInvigilation({ assessmentId }: { assessmentId: string }) {
       });
     };
     connect();
-    const poll = window.setInterval(() => void reloadRef.current(), 8000);
     return () => {
       stopped = true;
       window.clearTimeout(retry);
@@ -213,14 +223,14 @@ export function LiveInvigilation({ assessmentId }: { assessmentId: string }) {
         }
       }
       peers.current.forEach((pc) => pc.close());
-      window.clearInterval(poll);
     };
   }, [assessmentId]);
 
   if (desk.loading && !desk.data) return <LoadingState label="Opening the invigilation desk…" />;
   if (!desk.data) return <Banner error={desk.error || 'Could not open invigilation.'} />;
   const data: InvigilationDesk = desk.data;
-  const focused = data.sitters.find((row) => row.attemptId === focus) ?? null;
+  const sitters = data.sitters.filter((row) => !endedAttempts.has(row.attemptId));
+  const focused = sitters.find((row) => row.attemptId === focus) ?? null;
 
   return (
     <div className="lp-page aq-invigilate">
@@ -280,11 +290,11 @@ export function LiveInvigilation({ assessmentId }: { assessmentId: string }) {
           </div>
         </div>
       )}
-      {!data.sitters.length ? (
+      {!sitters.length ? (
         <EmptyState title="No one is sitting right now">Students appear here when they start this paper.</EmptyState>
       ) : (
         <div className="aq-invig-grid">
-          {data.sitters.map((row) => (
+          {sitters.map((row) => (
             <article key={row.attemptId} className={`aq-invig-tile${row.flagged ? ' flagged' : ''}`}>
               <div className="aq-invig-feeds">
                 <div className="aq-invig-feed-card">

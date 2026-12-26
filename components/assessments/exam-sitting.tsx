@@ -27,6 +27,7 @@ import './assessments.css';
 
 const LETTERS = 'ABCDEFGH';
 const BLOCKED = new Set(['Escape', 'F1', 'F3', 'F5', 'F6', 'F7', 'F11', 'F12']);
+const FULLSCREEN_PROMPT = 'Enter fullscreen to keep answering.';
 
 function needsCamera(_view?: AttemptView | StudentAssessment | null) {
   return true;
@@ -127,6 +128,20 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
     stopStream(screenStreamRef.current);
   }, []);
 
+  const finishSitting = useCallback(
+    async (next: AttemptView) => {
+      if (document.fullscreenElement) await document.exitFullscreen?.().catch(() => undefined);
+      stopStream(cameraStreamRef.current);
+      stopStream(screenStreamRef.current);
+      cameraStreamRef.current = null;
+      screenStreamRef.current = null;
+      setCameraStream(null);
+      setScreenStream(null);
+      router.replace(reviewHref(next.attempt.id));
+    },
+    [router],
+  );
+
   if (error && !view && !paper) {
     return (
       <div className="lp-page">
@@ -156,7 +171,7 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
       <div className="aq-lock-gate">
         <KindBadge kind={kind} />
         <h1>{title}</h1>
-        <p>Camera and screen sharing are required. Your lecturer receives a live 360p view with your camera and exam screen side by side. Stay in fullscreen until the finish time. There are no keyboard shortcuts.</p>
+        <p>Camera and screen sharing are required. Your lecturer receives a live 360p view with your camera and exam screen side by side. Stay in fullscreen while you answer. You can submit and leave once every question is answered; any unanswered questions at time-up receive zero marks.</p>
         <video ref={videoRef} className="aq-cam-preview" muted playsInline autoPlay />
         <Banner error={error} />
         <div className="lp-actions">
@@ -192,7 +207,7 @@ export function LiveExamSitting({ attemptId, assessmentId }: { attemptId?: strin
         setScreenStream(stream);
       }}
       onView={setView}
-      onFinished={(next) => router.replace(reviewHref(next.attempt.id))}
+      onFinished={finishSitting}
     />
   );
 }
@@ -214,7 +229,7 @@ function LockedExamRoom({
   onCameraStream: (stream: MediaStream | null) => void;
   onScreenStream: (stream: MediaStream | null) => void;
   onView: (view: AttemptView) => void;
-  onFinished: (view: AttemptView) => void;
+  onFinished: (view: AttemptView) => void | Promise<void>;
 }) {
   const cameraRequired = needsCamera(view);
   const question = view.questions[0];
@@ -227,9 +242,12 @@ function LockedExamRoom({
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [locked, setLocked] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [timeUp, setTimeUp] = useState(false);
   const [cameraLive, setCameraLive] = useState(Boolean(cameraStream?.getVideoTracks().some((track) => track.readyState === 'live')));
   const [screenLive, setScreenLive] = useState(Boolean(screenStream?.getVideoTracks().some((track) => track.readyState === 'live')));
   const hadFullscreen = useRef(false);
+  const focusIncident = useRef(false);
   const doneRef = useRef(false);
   const tick = useNow(1000);
   const offsetRef = useRef<number | null>(null);
@@ -237,7 +255,7 @@ function LockedExamRoom({
   const remaining = tick ? new Date(view.attempt.dueAt).getTime() - (tick + offsetRef.current) : null;
   const pcMap = useRef(new Map<string, RTCPeerConnection>());
   const socketRef = useRef<WebSocket | null>(null);
-  const answeringLocked = Boolean(locked) || (cameraRequired && (!cameraLive || !screenLive));
+  const answeringLocked = Boolean(locked) || timeUp || submitting || (cameraRequired && (!cameraLive || !screenLive));
 
   useEffect(() => {
     setAnswer(question?.selectedChoiceId ?? null);
@@ -251,6 +269,7 @@ function LockedExamRoom({
     }
     const track = cameraStream?.getVideoTracks()[0];
     const onEnded = () => {
+      if (doneRef.current) return;
       setCameraLive(false);
       setLocked('Camera stopped. Allow the camera again to keep sitting.');
       void recordSittingEvent(view.attempt.id, 'CAMERA_LOST').catch(() => undefined);
@@ -262,6 +281,7 @@ function LockedExamRoom({
   useEffect(() => {
     const track = screenStream?.getVideoTracks()[0];
     const onEnded = () => {
+      if (doneRef.current) return;
       setScreenLive(false);
       setLocked('Screen sharing stopped. Share your screen again to continue.');
       void recordSittingEvent(view.attempt.id, 'SCREEN_LOST').catch(() => undefined);
@@ -270,9 +290,11 @@ function LockedExamRoom({
     return () => track?.removeEventListener('ended', onEnded);
   }, [screenStream, view.attempt.id]);
 
-  const finish = useCallback(async () => {
+  const finish = useCallback(async (reason: 'manual' | 'timeout') => {
     if (doneRef.current) return;
     doneRef.current = true;
+    setSubmitting(true);
+    if (reason === 'timeout') setTimeUp(true);
     try {
       if (videoRef.current) {
         const still = await captureJpeg(videoRef.current).catch(() => null);
@@ -281,21 +303,22 @@ function LockedExamRoom({
       const payload: AnswerInput[] = question
         ? [question.type === 'STRUCTURED' ? { questionId: question.id, text } : { questionId: question.id, choiceId: answer }]
         : [];
-      onFinished(await submitAttempt(view.attempt.id, payload));
+      await onFinished(await submitAttempt(view.attempt.id, payload));
     } catch (err) {
       doneRef.current = false;
+      setSubmitting(false);
       setError(errorMessage(err));
     }
   }, [answer, onFinished, question, text, videoRef, view.attempt.id]);
 
   useEffect(() => {
-    if (remaining !== null && remaining <= 0) void finish();
+    if (remaining !== null && remaining <= 0) void finish('timeout');
   }, [finish, remaining]);
 
   useEffect(() => {
     const root = document.documentElement;
     if (!document.fullscreenElement && document.fullscreenEnabled) {
-      setLocked('Enter fullscreen to keep answering.');
+      setLocked(FULLSCREEN_PROMPT);
     }
     void root.requestFullscreen?.()
       .then(() => {
@@ -303,7 +326,7 @@ function LockedExamRoom({
         if (document.fullscreenElement && cameraLive) setLocked('');
       })
       .catch(() => {
-        if (!document.fullscreenElement) setLocked('');
+        if (!document.fullscreenElement && document.fullscreenEnabled) setLocked(FULLSCREEN_PROMPT);
       });
     const onKey = (event: KeyboardEvent) => {
       const combo = event.ctrlKey || event.metaKey;
@@ -326,34 +349,51 @@ function LockedExamRoom({
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
       void Notification.requestPermission().catch(() => undefined);
     }
+    const reportFocusLoss = () => {
+      if (doneRef.current || focusIncident.current) return;
+      focusIncident.current = true;
+      setLocked('Return to the exam room.');
+      notifyFocusLoss('Exam focus lost', 'Return to the exam room immediately.');
+      void recordSittingEvent(view.attempt.id, 'LEAVE').catch(() => undefined);
+    };
     const onVis = () => {
-      if (document.hidden) {
-        setLocked('Return to the exam room.');
-        notifyFocusLoss('Exam focus lost', 'Return to the exam room immediately.');
-        void recordSittingEvent(view.attempt.id, 'LEAVE').catch(() => undefined);
-      } else if (cameraLive) {
-        setLocked('');
-      }
+      if (document.hidden) reportFocusLoss();
+      else if (document.hasFocus()) onFocus();
+    };
+    const onFocus = () => {
+      if (document.hidden) return;
+      focusIncident.current = false;
+      if (document.fullscreenEnabled && !document.fullscreenElement) setLocked(FULLSCREEN_PROMPT);
+      else if (cameraLive) setLocked('');
     };
     const onFs = () => {
+      if (doneRef.current) return;
       if (document.fullscreenElement) {
         hadFullscreen.current = true;
-        if (cameraLive) setLocked('');
+        if (document.hasFocus() && !document.hidden) {
+          focusIncident.current = false;
+          if (cameraLive) setLocked('');
+        }
         return;
       }
       if (!hadFullscreen.current) return;
       setLocked('Stay in fullscreen to keep answering.');
-      notifyFocusLoss('Fullscreen exited', 'Stay in fullscreen to keep answering.');
-      void recordSittingEvent(view.attempt.id, 'FULLSCREEN_EXIT').catch(() => undefined);
+      if (!focusIncident.current) {
+        focusIncident.current = true;
+        notifyFocusLoss('Fullscreen exited', 'Stay in fullscreen to keep answering.');
+        void recordSittingEvent(view.attempt.id, 'FULLSCREEN_EXIT').catch(() => undefined);
+      }
     };
     const onPop = () => {
       history.pushState(null, '', location.href);
-      setLocked('Stay in this sitting until the finish time.');
+      setLocked('Stay in this sitting until you submit or time runs out.');
     };
     history.pushState(null, '', location.href);
     const block = (event: Event) => event.preventDefault();
     window.addEventListener('keydown', onKey, true);
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('blur', reportFocusLoss);
+    window.addEventListener('focus', onFocus);
     document.addEventListener('fullscreenchange', onFs);
     window.addEventListener('popstate', onPop);
     document.addEventListener('copy', block);
@@ -374,13 +414,15 @@ function LockedExamRoom({
     const unload = (event: BeforeUnloadEvent) => {
       if (!doneRef.current) {
         event.preventDefault();
-        event.returnValue = 'Stay in this sitting until the finish time.';
+        event.returnValue = 'Stay in this sitting until you submit or time runs out.';
       }
     };
     window.addEventListener('beforeunload', unload);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('blur', reportFocusLoss);
+      window.removeEventListener('focus', onFocus);
       document.removeEventListener('fullscreenchange', onFs);
       window.removeEventListener('popstate', onPop);
       document.removeEventListener('copy', block);
@@ -459,7 +501,7 @@ function LockedExamRoom({
       const next = await openExamCamera();
       onCameraStream(next);
       setCameraLive(true);
-      setLocked('');
+      setLocked(document.fullscreenEnabled && !document.fullscreenElement ? FULLSCREEN_PROMPT : '');
       if (videoRef.current) {
         videoRef.current.srcObject = next;
         await videoRef.current.play();
@@ -476,31 +518,42 @@ function LockedExamRoom({
       const next = await openExamScreen();
       onScreenStream(next);
       setScreenLive(true);
-      setLocked('');
+      setLocked(document.fullscreenEnabled && !document.fullscreenElement ? FULLSCREEN_PROMPT : '');
     } catch (err) {
       setLocked(screenErrorMessage(err));
     }
   }
 
   async function saveCurrent() {
-    if (!question || answeringLocked) return;
+    if (!question || answeringLocked) return false;
     setSaveState('saving');
     try {
       await saveAttemptAnswers(view.attempt.id, [question.type === 'STRUCTURED' ? { questionId: question.id, text } : { questionId: question.id, choiceId: answer }]);
       setSaveState('saved');
+      return true;
     } catch (err) {
       setSaveState('retry');
       setError(errorMessage(err));
+      return false;
     }
   }
 
   async function go(next: number) {
     if (answeringLocked) return;
-    await saveCurrent();
-    onView(await navigateAttempt(view.attempt.id, next));
+    if (!(await saveCurrent())) return;
+    try {
+      onView(await navigateAttempt(view.attempt.id, next));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   }
 
   if (!question) return <LoadingState label="Loading question…" />;
+
+  const currentAnswered = question.type === 'STRUCTURED' ? Boolean(text.trim()) : Boolean(answer);
+  const displayMap = map.map((item) => (item.id === question.id ? { ...item, answered: currentAnswered } : item));
+  const answeredCount = displayMap.filter((item) => item.answered).length;
+  const allAnswered = total > 0 && answeredCount === total;
 
   return (
     <div className="aq-room aq-locked" role="dialog" aria-modal="true" aria-label={view.assessment.title}>
@@ -522,10 +575,10 @@ function LockedExamRoom({
         <div className="aq-timer" role="timer">
           {remaining === null ? '--:--' : formatClock(Math.max(0, remaining))}
         </div>
-        <span className="aq-lock-note">Locked until time ends</span>
+        <span className="aq-lock-note">{allAnswered ? 'Ready to submit and exit' : 'Answer all questions to submit early'}</span>
       </header>
       <div className="aq-room-progress" aria-hidden="true">
-        <i style={{ width: `${(map.filter((item) => item.answered).length / Math.max(1, total)) * 100}%` }} />
+        <i style={{ width: `${(answeredCount / Math.max(1, total)) * 100}%` }} />
       </div>
       {(locked || error) && <Banner error={locked || error} />}
       {!cameraLive && (
@@ -542,14 +595,16 @@ function LockedExamRoom({
           </button>
         </div>
       )}
-      {locked.includes('fullscreen') && (
+      {locked.toLowerCase().includes('fullscreen') && (
         <div className="lp-actions">
           <button
             className="lp-primary"
             onClick={() =>
-              void document.documentElement.requestFullscreen?.().catch(() => {
-                setLocked('');
-              })
+              void document.documentElement.requestFullscreen?.()
+                .then(() => {
+                  if (document.fullscreenElement && document.hasFocus() && cameraLive) setLocked('');
+                })
+                .catch(() => setLocked('Could not enter fullscreen. Try again.'))
             }
           >
             Enter fullscreen
@@ -586,7 +641,13 @@ function LockedExamRoom({
                   className={answer === choice.id ? 'selected' : ''}
                   onClick={() => {
                     setAnswer(choice.id);
-                    void saveAttemptAnswers(view.attempt.id, [{ questionId: question.id, choiceId: choice.id }]);
+                    setSaveState('saving');
+                    void saveAttemptAnswers(view.attempt.id, [{ questionId: question.id, choiceId: choice.id }])
+                      .then(() => setSaveState('saved'))
+                      .catch((err) => {
+                        setSaveState('retry');
+                        setError(errorMessage(err));
+                      });
                   }}
                 >
                   <b>{LETTERS[choiceIndex]}</b>
@@ -613,8 +674,8 @@ function LockedExamRoom({
               {flagged.has(question.id) ? 'Flagged' : 'Flag for review'}
             </button>
             {index >= total - 1 ? (
-              <button className="lp-primary" disabled={answeringLocked} onClick={() => void finish()}>
-                Finish &amp; Submit
+              <button className="lp-primary" disabled={answeringLocked || !allAnswered} onClick={() => void finish('manual')}>
+                {submitting ? 'Submitting…' : allAnswered ? 'Finish & Submit' : 'Answer all questions to finish'}
               </button>
             ) : (
               <button className="lp-primary" disabled={answeringLocked} onClick={() => void go(index + 1)}>
@@ -625,10 +686,10 @@ function LockedExamRoom({
         </main>
         <aside className="aq-room-map">
           <strong>
-            {map.filter((item) => item.answered).length} of {total} answered
+            {answeredCount} of {total} answered
           </strong>
           <div className="aq-map-grid">
-            {map.map((item, itemIndex) => (
+            {displayMap.map((item, itemIndex) => (
               <button
                 key={item.id}
                 disabled={answeringLocked}
@@ -639,8 +700,25 @@ function LockedExamRoom({
               </button>
             ))}
           </div>
+          <button className="lp-primary aq-submit-early" disabled={answeringLocked || !allAnswered} onClick={() => void finish('manual')}>
+            {submitting ? 'Submitting…' : 'Submit & Exit'}
+          </button>
+          {!allAnswered && <small className="aq-submit-hint">Answer every question to finish before time runs out.</small>}
         </aside>
       </div>
+      {timeUp && (
+        <div className="aq-timeup-dialog" role="alertdialog" aria-modal="true" aria-labelledby="aq-timeup-title">
+          <section>
+            <h2 id="aq-timeup-title">Time is up</h2>
+            <p>{error ? 'We could not submit your paper yet. Keep this page open and try again.' : 'Your paper is being submitted now. Questions left unanswered receive zero marks.'}</p>
+            {error && (
+              <button className="lp-primary" onClick={() => void finish('timeout')}>
+                Retry submission
+              </button>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

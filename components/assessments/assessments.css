@@ -388,6 +388,8 @@
 .aq-keys { margin: 0; font-size: 12px; color: #94a3b8; }
 .aq-room-map { display: grid; gap: 12px; align-content: start; padding: 18px; border-radius: 16px; background: #fff; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06); height: fit-content; position: sticky; top: 0; }
 .aq-room-map > strong { font-size: 14px; color: #1e3a5f; }
+.aq-submit-early { width: 100%; justify-content: center; }
+.aq-submit-hint { color: #64748b; font-size: 12px; line-height: 1.4; }
 .aq-map-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .aq-map-grid button { aspect-ratio: 1; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; font-size: 13px; font-weight: 700; color: #475569; cursor: pointer; position: relative; }
 .aq-map-grid button.done { border-color: #2563eb; background: #2563eb; color: #fff; }
@@ -405,6 +407,25 @@
 .aq-decision { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #e2e8f0; }
 .aq-decision label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: #334155; }
 .aq-decision textarea { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; }
+.aq-timeup-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(2, 6, 23, 0.7);
+}
+.aq-timeup-dialog section {
+  width: min(440px, 100%);
+  padding: 26px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 48px rgba(2, 6, 23, 0.34);
+  text-align: center;
+}
+.aq-timeup-dialog h2 { margin: 0; color: #991b1b; }
+.aq-timeup-dialog p { margin: 10px 0 18px; color: #334155; line-height: 1.5; }
 
 @media (max-width: 900px) {
   .aq-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -950,7 +950,7 @@ function PaperBuilder({
             </label>
           </div>
           <div className="aq-switches">
-            <p className="aq-callout">Quizzes and exams lock the student in fullscreen with camera until the finish time. No shortcuts and no early exit.</p>
+            <p className="aq-callout">Quizzes and exams keep the student in fullscreen with camera until they submit every answer or time runs out. No shortcuts; unanswered questions submitted at time-up receive zero.</p>
             <label>
               Question pool size
               <input type="number" min={1} max={200} placeholder="All questions" value={draft.poolSize} onChange={(event) => set('poolSize', event.target.value)} />
