@@ -39,6 +39,7 @@ export interface RecordApprovalLogItem {
 
 export interface RecordDocumentItem {
   kept: boolean;
+  savedByMe?: boolean;
   id: string;
   recordId: string | null;
   sourceTitle: string | null;
@@ -51,7 +52,7 @@ export interface RecordDocumentItem {
   createdAt: string;
 }
 
-export type KeptDocument = RecordDocumentItem & { record: Pick<RecordItem, 'id' | 'title' | 'category' | 'otherCategory'> | null };
+export type KeptDocument = RecordDocumentItem & { keptAt: string; record: Pick<RecordItem, 'id' | 'title' | 'category' | 'otherCategory'> | null };
 
 export async function listKeptDocuments(): Promise<KeptDocument[]> {
   const res = await fetch(`${getApiBaseUrl()}/api/records/kept-documents`, { headers: getAuthHeaders(), cache: 'no-store' });
@@ -60,8 +61,8 @@ export async function listKeptDocuments(): Promise<KeptDocument[]> {
   return json.data;
 }
 
-export async function keepRecordDocuments(id: string): Promise<void> {
-  const res = await fetch(`${getApiBaseUrl()}/api/records/${id}/keep-documents`, { method: 'POST', headers: getAuthHeaders() });
+export async function keepRecordDocument(recordId: string, documentId: string): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/${recordId}/documents/${documentId}/keep`, { method: 'POST', headers: getAuthHeaders() });
   const json = await res.json();
   if (!res.ok || !json.success) throw new Error(json?.error?.message || 'Failed to keep documents');
 }

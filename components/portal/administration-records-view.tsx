@@ -32,7 +32,7 @@ import {
   createRecord,
   deleteRecord,
   listRecords,
-  keepRecordDocuments,
+  keepRecordDocument,
   sendRecord,
   updateRecord,
   type RecordCategory,
@@ -182,11 +182,11 @@ export function AdministrationRecordsView() {
     }
   }
 
-  async function handleKeep(record: RecordItem) {
+  async function handleKeep(recordId: string, documentId: string) {
     try {
-      setKeepingId(record.id);
+      setKeepingId(documentId);
       setError(null);
-      await keepRecordDocuments(record.id);
+      await keepRecordDocument(recordId, documentId);
       await loadRecords();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to keep documents');
@@ -479,16 +479,6 @@ export function AdministrationRecordsView() {
                               type="button"
                               variant="outline"
                               size="sm"
-                              disabled={keepingId === record.id || !record.documents.some((doc) => !doc.kept)}
-                              onClick={() => void handleKeep(record)}
-                              title="Keep attached documents in Administration Documents"
-                            >
-                              {keepingId === record.id ? 'Keeping…' : record.documents.length > 0 && record.documents.every((doc) => doc.kept) ? 'Kept' : 'Keep doc(s)'}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
                               disabled={
                                 record.status !== 'DRAFT' &&
                                 record.status !== 'REVERTED_TO_ADMIN'
@@ -548,7 +538,12 @@ export function AdministrationRecordsView() {
                                   ) : (
                                     <div className="flex flex-col gap-1">
                                       {record.documents.map((doc) => (
-                                        <RecordDocumentAction key={doc.id} document={doc} onError={setError} />
+                                        <div key={doc.id} className="flex items-center gap-2">
+                                          <RecordDocumentAction document={doc} onError={setError} />
+                                          <Button type="button" variant="outline" size="sm" disabled={keepingId === doc.id || doc.savedByMe} onClick={() => void handleKeep(record.id, doc.id)}>
+                                            {keepingId === doc.id ? 'Keeping…' : doc.savedByMe ? 'Kept in my Documents' : 'Keep in my Documents'}
+                                          </Button>
+                                        </div>
                                       ))}
                                     </div>
                                   )}

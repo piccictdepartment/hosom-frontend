@@ -19,7 +19,7 @@ export function AdministrationDocuments() {
 
   return (
     <main className="connected-workspace">
-      <header className="connected-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>Documents</h1><p>Documents kept from administrative records.</p></div></header>
+      <header className="connected-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>Documents</h1><p>Documents you chose to keep from administrative records.</p></div></header>
       <section className="connected-panel">
         <div className="connected-panel-heading"><div><h2>Kept documents</h2><span>{documents.length} document{documents.length === 1 ? '' : 's'}</span></div></div>
         {error && <div className="connected-error" role="alert">{error}</div>}
@@ -28,7 +28,7 @@ export function AdministrationDocuments() {
             <article className="archive-row" key={doc.id}>
               <span className="archive-file-mark" aria-hidden="true">DOC</span>
               <span className="archive-row-main"><RecordDocumentAction document={doc} onError={setError} /><small>Record: {doc.record?.title ?? doc.sourceTitle ?? 'Deleted record'}</small></span>
-              <time>{new Date(doc.createdAt).toLocaleDateString()}</time>
+              <time>{new Date(doc.keptAt).toLocaleDateString()}</time>
             </article>
           ))}</div>
         )}
