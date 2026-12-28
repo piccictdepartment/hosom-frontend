@@ -589,6 +589,23 @@ export interface GenerateFeeAccountsResult {
   message: string;
 }
 
+export interface BulkStudentFeeInput {
+  name: string;
+  description?: string | null;
+  category: FeeCategory;
+  amount: number;
+  academicPeriodId: string;
+  dueDate?: string | null;
+  status?: FeeStructureStatus;
+  studentIds: string[];
+}
+
+export interface BulkStudentFeeResult {
+  feeStructure: FeeStructureRecord;
+  createdAccounts: number;
+  studentCount: number;
+}
+
 // ------------------------------------------------------
 // API ERRORS AND REQUEST HANDLING
 // ------------------------------------------------------
@@ -955,6 +972,20 @@ export async function createFeeStructure(
 ): Promise<FeeStructureRecord> {
   const { data } = await apiRequest<FeeStructureRecord>(
     '/api/payments/fee-structures',
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
+
+  return data;
+}
+
+export async function createFeeForStudents(
+  input: BulkStudentFeeInput,
+): Promise<BulkStudentFeeResult> {
+  const { data } = await apiRequest<BulkStudentFeeResult>(
+    '/api/payments/fee-structures/bulk-students',
     {
       method: 'POST',
       body: input,

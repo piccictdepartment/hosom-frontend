@@ -1,20 +1,78 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Brand } from '@/components/site/brand';
 import { useAuth } from '@/components/providers/auth-provider';
-import { roleEnumToSlug } from '@/lib/api';
+import { listFeePayments, roleEnumToSlug } from '@/lib/api';
+import { listNotifications } from '@/lib/communications-api';
+import { listRequisitions } from '@/lib/requisitions-api';
 import { portalHref, roles, type RoleSlug } from '@/lib/demo-data';
 import { NotificationBell } from '@/components/portal/notifications-workspace';
 
 export function PortalShell({ role, children }: { role: RoleSlug; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [navCounts, setNavCounts] = useState<Record<string, number>>({});
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading, demoMode, logout } = useAuth();
+  const { user, token, loading, demoMode, logout } = useAuth();
   const roleMeta = roles[role];
+
+  const loadNavCounts = useCallback(async () => {
+    if (!token || !user || demoMode) return;
+
+    const allItems = new Set(roleMeta.groups.flatMap((group) => group.items));
+    const nextCounts: Record<string, number> = {};
+    const tasks: Promise<void>[] = [];
+
+    if (allItems.has('Notifications')) {
+      tasks.push(
+        listNotifications({ limit: 1 }).then((result) => {
+          nextCounts.Notifications = result.unreadCount;
+        }),
+      );
+    }
+
+    if (role === 'finance' && allItems.has('Requisition')) {
+      tasks.push(
+        listRequisitions({ status: 'PENDING_FINANCE', page: 1, limit: 1 }).then((result) => {
+          nextCounts.Requisition = result.total;
+        }),
+      );
+    }
+
+    if (role === 'director' && allItems.has('Requisitions')) {
+      tasks.push(
+        listRequisitions({ status: 'PENDING_DIRECTOR', page: 1, limit: 1 }).then((result) => {
+          nextCounts.Requisitions = result.total;
+        }),
+      );
+    }
+
+    if (role === 'finance' && allItems.has('Payments')) {
+      tasks.push(
+        listFeePayments({ status: 'PENDING' }).then((result) => {
+          nextCounts.Payments = result.length;
+        }),
+      );
+    }
+
+    if (!tasks.length) return;
+
+    await Promise.allSettled(tasks);
+    setNavCounts(nextCounts);
+  }, [demoMode, role, roleMeta.groups, token, user]);
+
+  useEffect(() => {
+    if (!token || !user || demoMode) return;
+    const initialTimer = window.setTimeout(() => void loadNavCounts(), 0);
+    const interval = window.setInterval(() => void loadNavCounts(), 60000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [demoMode, loadNavCounts, pathname, token, user]);
 
   useEffect(() => {
     if (loading) return;
@@ -70,6 +128,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
               <span className="nav-group-label">{group.label}</span>
               {group.items.map((item, index) => {
                 const href = portalHref(role, item);
+                const badgeCount = navCounts[item] ?? 0;
                 return (
                   <Link
                     key={item}
@@ -81,7 +140,15 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
                     <span className="nav-icon" aria-hidden="true">
                       {index === 0 ? '◫' : ['◈', '▤', '◎', '▥', '◇'][index % 5]}
                     </span>
-                    {item}
+                    <span>{item}</span>
+                    {badgeCount > 0 && (
+                      <span
+                        className="nav-badge"
+                        aria-label={`${badgeCount} pending`}
+                      >
+                        {badgeCount > 99 ? '99+' : badgeCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}

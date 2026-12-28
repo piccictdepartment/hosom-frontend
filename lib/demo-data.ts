@@ -28,7 +28,7 @@ export const roles = {
   finance: { label: 'Finance', person: 'Peter Mwale', id: 'HOSOM/FIN/001', subtitle: 'Financial operations', groups: [
     { label: 'WORKSPACE', items: ['Dashboard', 'Mailer'] },
     { label: 'FINANCIAL OPERATIONS', items: ['Fee Accounts', 'Requisition', 'Receipts', 'Payments', 'Balances'] },
-    { label: 'INSIGHTS', items: ['Reports', 'Documents', 'Announcements', 'Events', 'Notifications'] },
+    { label: 'INSIGHTS', items: ['Reports', 'Documents', 'Announcements', 'Notifications'] },
   ] },
   administration: { label: 'Administration', person: 'Administration Team', id: 'HOSOM/ADM/001', subtitle: 'Institutional operations', groups: [
     { label: 'WORKSPACE', items: ['Overview', 'Mailer'] },

@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { courses, roles, type RoleSlug } from '@/lib/demo-data';
+import { openPrintableReceipt } from '@/lib/receipt-print';
 import { useWorkflows } from '@/components/providers/workflow-provider';
 import type { Assessment, CandidateStatus, Notice } from '@/lib/workflows';
 import {
@@ -192,9 +193,6 @@ function viewReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
   const receipt = payment.receipt;
   if (!receipt) return;
 
-  const receiptWindow = window.open('', '_blank', 'width=800,height=700');
-  if (!receiptWindow) return;
-
   const student = account.student?.user;
   const studentName = student
     ? [student.firstName, student.middleName, student.surname].filter(Boolean).join(' ')
@@ -207,11 +205,25 @@ function viewReceipt(account: FeeAccountRecord, payment: FeePaymentRecord) {
     new Date(value).toLocaleString('en-GB', {
       day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
     });
-  const row = (label: string, value: string | number | null | undefined) =>
-    `<div class="row"><strong>${escapeReceiptHtml(label)}</strong><span>${escapeReceiptHtml(value)}</span></div>`;
 
-  receiptWindow.document.write(`<!doctype html><html><head><title>Receipt ${escapeReceiptHtml(receipt.receiptNumber)}</title><style>body{font-family:Arial,sans-serif;color:#222;max-width:720px;margin:40px auto;padding:24px}.receipt{border:1px solid #ddd;padding:32px}.receipt-header{display:flex;align-items:center;gap:16px;border-bottom:2px solid #1d4ed8;padding-bottom:18px}.receipt-logo{width:72px;height:72px;object-fit:contain}.receipt-header h1{margin:0}.muted{color:#666;margin:4px 0 0}.receipt-number{font-size:20px;font-weight:bold;margin:24px 0}.row{display:flex;justify-content:space-between;gap:20px;padding:12px 0;border-bottom:1px solid #eee}.amount{font-size:24px;font-weight:bold;margin-top:24px}.footer{margin-top:36px;text-align:center;color:#666;font-size:12px}@media print{body{margin:0;padding:0}.receipt{border:none}}</style></head><body><div class="receipt"><div class="receipt-header"><img class="receipt-logo" src="/images/picc-logo.png" alt="PICC logo"/><div><h1>PICC - HOSOM</h1><p class="muted">Official Fee Payment Receipt</p></div></div><div class="receipt-number">${escapeReceiptHtml(receipt.receiptNumber)}</div>${row('Student', studentName)}${row('Student number', account.student?.studentNumber)}${row('Fee structure', account.feeStructure?.name)}${row('Academic period', account.feeStructure?.academicPeriod?.name)}${row('Payment date', date(payment.paidAt))}${row('Payment method', method)}${row('Reference', payment.reference)}<div class="amount">Amount received: ${escapeReceiptHtml(`MWK ${Number(payment.amount || 0).toLocaleString('en-GB')}`)}</div>${row('Payment status', payment.status)}${row('Outstanding balance', `MWK ${Number(account.balance || 0).toLocaleString('en-GB')}`)}<div class="footer">This receipt confirms that the payment above was recorded in the PICC HOSOM fee management system.</div></div></body></html>`);
-  receiptWindow.document.close();
+  openPrintableReceipt({
+    receiptNumber: receipt.receiptNumber,
+    subtitle: 'Official Fee Payment Receipt',
+    amountLabel: 'Amount Received',
+    amountValue: `MWK ${Number(payment.amount || 0).toLocaleString('en-GB')}`,
+    status: payment.status,
+    outstandingBalance: `MWK ${Number(account.balance || 0).toLocaleString('en-GB')}`,
+    rows: [
+      { label: 'Student', value: studentName },
+      { label: 'Student number', value: account.student?.studentNumber || 'Not assigned' },
+      { label: 'Fee structure', value: account.feeStructure?.name },
+      { label: 'Academic period', value: account.feeStructure?.academicPeriod?.name },
+      { label: 'Payment date', value: date(payment.paidAt) },
+      { label: 'Payment method', value: method },
+      { label: 'Reference', value: payment.reference || 'Not provided' },
+    ],
+    autoPrint: false,
+  });
 }
 
 function WorkflowIntro({
