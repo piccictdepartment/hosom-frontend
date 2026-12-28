@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Clock3,
   CreditCard,
+  FileCheck2,
   Download,
   Eye,
   FileCheck2,
@@ -769,6 +770,12 @@ export function FeeAccountsWorkspace() {
     setNotice('');
   }
 
+  /** Opens the fee form already set to charge one student (from the student roster). */
+  function startIndividualFee(studentId: string) {
+    openCreateStructureForm();
+    setStructureForm((current) => ({ ...current, scope: 'STUDENT', programId: '', studentId }));
+  }
+
   async function handleDeleteStructure(structure: FeeStructureRecord) {
     if (
       !window.confirm(
@@ -818,6 +825,10 @@ export function FeeAccountsWorkspace() {
     setPaymentAccount(null);
     setError('');
     setNotice('');
+  }
+
+  function closeGenerateForm() {
+    setShowGenerateForm(false);
   }
 
   function closeStructureForm() {
@@ -1091,6 +1102,17 @@ export function FeeAccountsWorkspace() {
       return;
     }
 
+    setShowGenerateForm(true);
+    setShowStructureForm(false);
+    setPaymentAccount(null);
+    setError('');
+    setNotice('');
+    setGenerationResult(null);
+  }
+
+  /** Opens "Generate accounts" with this fee already chosen. */
+  function openGenerateFor(structureId: string) {
+    setSelectedStructureId(structureId);
     setShowGenerateForm(true);
     setShowStructureForm(false);
     setPaymentAccount(null);
@@ -1511,6 +1533,9 @@ export function FeeAccountsWorkspace() {
                       academicPeriodId: event.target.value,
                     }))
                   }
+                  placeholder="Enter fee amount"
+                  min="0.01"
+                  step="0.01"
                   required
                 >
                   <option value="">Select academic period</option>
@@ -1537,6 +1562,7 @@ export function FeeAccountsWorkspace() {
                       studentId: '',
                     }))
                   }
+                  required
                 >
                   <option value="ALL">All active students</option>
                   <option value="PROGRAMME">A programme</option>
@@ -1693,22 +1719,19 @@ export function FeeAccountsWorkspace() {
                     : 'Create Fee Structure'}
               </button>
 
-            <label className="flow-field">
-              Description
-              <textarea
-                value={structureForm.description}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    description: event.target.value,
-                  }))
-                }
-                placeholder="Optional fee description"
-                rows={3}
-                maxLength={500}
-              />
-            </label>
-          </div>
+              <label className="flow-field">
+                Payment due date
+                <input
+                  type="date"
+                  value={structureForm.dueDate}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      dueDate: event.target.value,
+                    }))
+                  }
+                />
+              </label>
 
             <div className="flow-actions">
               <button
@@ -2545,18 +2568,20 @@ export function FeeAccountsWorkspace() {
             </div>
 
           <div className="fee-account-table-wrap">
-            <table className="fee-account-table">
+            <table className="fee-account-table fa-table">
               <thead>
-                <tr><th>#</th><th>Student</th><th>Programme</th><th>Total Fees</th><th>Amount Paid</th><th>Balance</th><th>Status</th><th>Actions</th></tr>
+                <tr><th>Student</th><th>Programme</th><th>Fee accounts</th><th>Billed</th><th>Balance</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={8} className="fee-table-empty">Loading student fee accounts…</td></tr>
-                ) : pageAccounts.length === 0 ? (
-                  <tr><td colSpan={8} className="fee-table-empty">{accounts.length === 0 ? 'No fee accounts are available yet. Create a fee structure and generate accounts for enrolled students.' : 'No fee accounts match these filters.'}</td></tr>
-                ) : pageAccounts.map((account, index) => {
-                  const name = studentName(account.student);
-                  const isHistoryExpanded = expandedHistoryId === account.id;
+                  <tr><td colSpan={6} className="fee-table-empty">Loading students…</td></tr>
+                ) : filteredStudents.length === 0 ? (
+                  <tr><td colSpan={6} className="fee-table-empty">{students.length === 0 ? 'No active enrolled students yet.' : 'No students match the search and programme.'}</td></tr>
+                ) : filteredStudents.map((student) => {
+                  const own = accounts.filter((account) => account.studentId === student.id);
+                  const billed = own.reduce((sum, account) => sum + Number(account.amountDue), 0);
+                  const balance = own.reduce((sum, account) => sum + Number(account.balance), 0);
+                  const overdue = own.some((account) => account.status === 'OVERDUE' && Number(account.balance) > 0);
                   return (
                     <Fragment key={account.id}>
                       <tr>
@@ -2800,6 +2825,24 @@ export function FeeAccountsWorkspace() {
             <button type="button" onClick={() => setShowStatementModal(true)} disabled={!dashboardAccounts.length}><span className="quick-tone-purple"><FilePlus aria-hidden="true" /></span><span>Generate<br />Statement</span></button>
             <button type="button" onClick={viewAllAccounts}><span className="quick-tone-orange"><Eye aria-hidden="true" /></span><span>View All<br />Accounts</span></button>
           </div>
+          {loading ? (
+            <div className="fee-account-chart-empty">Loading payment history…</div>
+          ) : trendData.some((month) => month.amount > 0) ? (
+            <div className="fee-account-chart">
+              <svg viewBox="0 0 600 220" role="img" aria-label={`Fee collection trend, ${trendRange.toLowerCase()} range`}>
+                <defs><linearGradient id="fee-collection-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#2c75dc" stopOpacity=".22" /><stop offset="100%" stopColor="#2c75dc" stopOpacity="0" /></linearGradient></defs>
+                {[0, 1, 2, 3, 4].map((tick) => {
+                  const y = 40 + tick * 35.5;
+                  return <g key={tick}><line x1="52" x2="572" y1={y} y2={y} /><text x="43" y={y + 4} textAnchor="end">{compactMoney(chartMaximum * (1 - tick / 4))}</text></g>;
+                })}
+                {chartPoints.length > 1 && <path className="fee-account-chart-area" d={chartArea} />}
+                {chartPoints.length > 1 && <path className="fee-account-chart-line" d={chartLine} />}
+                {chartPoints.map((point) => <g key={point.key}><circle cx={point.x} cy={point.y} r="4" /><text className="fee-account-chart-month" x={point.x} y="211" textAnchor="middle">{point.label}</text></g>)}
+              </svg>
+            </div>
+          ) : (
+            <div className="fee-account-chart-empty"><BarChart3 aria-hidden="true" /><p>No confirmed fee payments in this range yet.</p></div>
+          )}
         </article>
 
         <aside className="fee-account-panel fee-account-alerts">
