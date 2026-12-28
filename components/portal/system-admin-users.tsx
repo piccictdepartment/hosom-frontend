@@ -567,6 +567,11 @@ function AddUserModal({
           </label>
         </div>
 
+        <p className="sau-form-note">
+          The login details will be emailed to the user. Leave the password
+          blank to have a secure temporary password generated for them.
+        </p>
+
         <div className="sau-dialog-actions">
           <button
             type="button"

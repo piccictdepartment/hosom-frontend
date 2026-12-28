@@ -1,4 +1,5 @@
-import { API_BASE_URL, TOKEN_STORAGE_KEY, apiRequest, type BackendRole } from './api';
+import { TOKEN_STORAGE_KEY, apiRequest, getApiBaseUrl, type BackendRole } from './api';
+import { uploadFetch } from './upload-tracker';
 
 export type CommunicationAudience = 'ALL_USERS' | 'STUDENTS' | 'STAFF' | 'SPECIFIC_USERS';
 export type AnnouncementCategory =
@@ -262,7 +263,7 @@ export async function recordEventPayment(
     if (value !== undefined) formData.append(key, value instanceof File ? value : String(value));
   });
   const token = typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  const response = await fetch(`${API_BASE_URL}/api/communications/events/${id}/payments`, {
+  const response = await uploadFetch(`${getApiBaseUrl()}/api/communications/events/${id}/payments`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
@@ -277,7 +278,7 @@ export async function recordEventPayment(
 export async function downloadEventPaymentReceipt(eventId: string, paymentId: string, fileName: string) {
   const token = typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_STORAGE_KEY);
   const response = await fetch(
-    `${API_BASE_URL}/api/communications/events/${eventId}/payments/${paymentId}/receipt`,
+    `${getApiBaseUrl()}/api/communications/events/${eventId}/payments/${paymentId}/receipt`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} },
   );
   if (!response.ok) {
@@ -304,6 +305,16 @@ export async function getUnreadNotificationCount() {
   return data.unreadCount;
 }
 
+export interface NotificationNavBadges {
+  unreadCount: number;
+  badges: { href: string; count: number }[];
+}
+
+export async function getUnreadNavBadges() {
+  const { data } = await apiRequest<NotificationNavBadges>('/api/notifications/nav-badges');
+  return data;
+}
+
 export async function markNotificationRead(id: string) {
   const { data } = await apiRequest<NotificationRecord>(`/api/notifications/${id}/read`, {
     method: 'PATCH',
@@ -328,6 +339,14 @@ export async function deleteNotification(id: string) {
 export async function clearAllNotifications() {
   const { data } = await apiRequest<{ deleted: number }>('/api/notifications', {
     method: 'DELETE',
+  });
+  return data;
+}
+
+export async function markNotificationsReadForPaths(paths: string[]) {
+  const { data } = await apiRequest<{ updated: number }>('/api/notifications/read-for-paths', {
+    method: 'POST',
+    body: { paths },
   });
   return data;
 }

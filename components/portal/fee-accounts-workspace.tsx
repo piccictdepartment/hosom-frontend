@@ -13,13 +13,21 @@ import {
   CreditCard,
   Download,
   Eye,
+  FileCheck2,
   FilePlus,
+  Layers,
+  Pencil,
   Plus,
+  Power,
   RefreshCw,
   Search,
+  Trash2,
+  UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
+import './fee-accounts.css';
+import { openNotifications } from '@/components/portal/notification-center';
 import { portalHref } from '@/lib/demo-data';
 import {
   buildFeeStatementCsv,
@@ -32,7 +40,10 @@ import {
   createFeeForStudents,
   createFeeStructure,
   deleteFeeStructure,
+  approveFeePayment,
   generateFeeAccounts,
+  listFeePayments,
+  rejectFeePayment,
   listAcademicPeriods,
   listFeeAccounts,
   listFeeStructures,
@@ -45,6 +56,7 @@ import {
   type FeeAccountStatus,
   type FeeCategory,
   type FeePaymentInput,
+  type FeePaymentListRecord,
   type FeePaymentMethod,
   type FeePaymentRecord,
   type FeeStructureInput,
@@ -55,6 +67,7 @@ import {
   type StudentRecord,
 } from '@/lib/api';
 import { listRequisitions } from '@/lib/requisitions-api';
+import { openResource } from '@/lib/learning-api';
 
 type AccountTrendRange = '6M' | '12M' | 'ALL';
 
@@ -311,6 +324,8 @@ function buildPrintableReceipt(account: FeeAccountRecord, payment: FeePaymentRec
   };
 }
 
+type FeeTab = 'verify' | 'accounts' | 'structures' | 'students' | 'insights';
+
 export function FeeAccountsWorkspace() {
   const router = useRouter();
   const [accounts, setAccounts] = useState<FeeAccountRecord[]>([]);
@@ -371,6 +386,14 @@ export function FeeAccountsWorkspace() {
     dueDate: '',
     status: 'ACTIVE' as FeeStructureStatus,
   });
+  const [tab, setTab] = useState<FeeTab>('accounts');
+  const [pendingPayments, setPendingPayments] = useState<FeePaymentListRecord[]>([]);
+  const [reviewing, setReviewing] = useState<FeePaymentListRecord | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+  const [reviewMode, setReviewMode] = useState<'approve' | 'reject'>('approve');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [verifyMessage, setVerifyMessage] = useState('');
 
   const [paymentAccount, setPaymentAccount] = useState<FeeAccountRecord | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<PrintableReceiptInput | null>(null);
@@ -472,6 +495,19 @@ export function FeeAccountsWorkspace() {
       setStudents(activeStudents);
 
       try {
+        const pending = await listFeePayments({ status: 'PENDING' });
+        pending.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        setPendingPayments(pending);
+        if (pending.length) setTab((current) => (current === 'accounts' ? 'verify' : current));
+      } catch (pendingError) {
+        setError(
+          pendingError instanceof Error
+            ? `Unable to load payments awaiting verification: ${pendingError.message}`
+            : 'Unable to load payments awaiting verification.',
+        );
+      }
+
+      try {
         const requisitions = await listRequisitions({
           status: 'PENDING_FINANCE',
           page: 1,
@@ -516,6 +552,33 @@ export function FeeAccountsWorkspace() {
       setLoading(false);
     }
   }, []);
+
+  async function handleReviewPayment() {
+    if (!reviewing) return;
+    const note = reviewNote.trim();
+    if (reviewMode === 'reject' && note.length < 3) {
+      setReviewError('Give the student a reason (at least 3 characters).');
+      return;
+    }
+    setReviewBusy(true);
+    setReviewError('');
+    try {
+      const name = [reviewing.studentFeeAccount.student.user.firstName, reviewing.studentFeeAccount.student.user.surname].join(' ');
+      if (reviewMode === 'approve') {
+        const result = await approveFeePayment(reviewing.id, note || undefined);
+        setVerifyMessage(`Approved ${money(reviewing.amount)} from ${name}. Receipt ${result.receipt?.receiptNumber ?? ''} issued.`);
+      } else {
+        await rejectFeePayment(reviewing.id, note);
+        setVerifyMessage(`Rejected the ${money(reviewing.amount)} payment from ${name}. They've been told why.`);
+      }
+      setReviewing(null);
+      await loadData();
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : 'Could not save the decision. Try again.');
+    } finally {
+      setReviewBusy(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -999,7 +1062,15 @@ export function FeeAccountsWorkspace() {
       const result = await generateFeeAccounts(selectedStructureId);
 
       setGenerationResult(result);
-      setNotice(result.message);
+      if (result.eligibleStudents === 0) {
+        setError(`${result.message} Students must be enrolled in this fee's academic period (and programme) first.`);
+      } else {
+        setNotice(
+          `${result.created} new account${result.created === 1 ? '' : 's'} created` +
+            (result.skipped ? `, ${result.skipped} student${result.skipped === 1 ? '' : 's'} already had one.` : '.'),
+        );
+        setTab('accounts');
+      }
       setShowGenerateForm(false);
 
       await loadData();
@@ -1028,7 +1099,19 @@ export function FeeAccountsWorkspace() {
     setGenerationResult(null);
   }
 
+  /** Opens "Generate accounts" with this fee already chosen. */
+  function openGenerateFor(structureId: string) {
+    setSelectedStructureId(structureId);
+    setShowGenerateForm(true);
+    setShowStructureForm(false);
+    setPaymentAccount(null);
+    setError('');
+    setNotice('');
+    setGenerationResult(null);
+  }
+
   function viewAllAccounts() {
+    setTab('accounts');
     setSearch('');
     setSearchInput('');
     setProgramFilter('ALL');
@@ -1181,7 +1264,7 @@ export function FeeAccountsWorkspace() {
             onClick={openNewFeeAccountAction}
             disabled={loading || academicPeriods.length === 0}
           >
-            <Plus size={16} aria-hidden="true" /> New Fee Account
+            <Plus size={16} aria-hidden="true" /> Generate Accounts
           </button>
         </div>
       </header>
@@ -1224,52 +1307,37 @@ export function FeeAccountsWorkspace() {
         </article>
       </section>
 
-      <section className="fee-account-overview-grid">
-        <article className="fee-account-panel fee-account-trend">
-          <div className="fee-account-panel-heading">
-            <div><h2><BarChart3 aria-hidden="true" /> Fee Collection Trend</h2><p>Confirmed student payments by month</p></div>
-            <div className="fee-account-trend-ranges" role="group" aria-label="Fee collection chart range">
-              {(['6M', '12M', 'ALL'] as AccountTrendRange[]).map((range) => (
-                <button
-                  type="button"
-                  key={range}
-                  className={trendRange === range ? 'active' : ''}
-                  aria-pressed={trendRange === range}
-                  onClick={() => setTrendRange(range)}
-                >{range}</button>
-              ))}
-            </div>
-          </div>
-          {loading ? (
-            <div className="fee-account-chart-empty">Loading payment history…</div>
-          ) : trendData.some((month) => month.amount > 0) ? (
-            <div className="fee-account-chart">
-              <svg viewBox="0 0 600 220" role="img" aria-label={`Fee collection trend, ${trendRange.toLowerCase()} range`}>
-                <defs><linearGradient id="fee-collection-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#2c75dc" stopOpacity=".22" /><stop offset="100%" stopColor="#2c75dc" stopOpacity="0" /></linearGradient></defs>
-                {[0, 1, 2, 3, 4].map((tick) => {
-                  const y = 40 + tick * 35.5;
-                  return <g key={tick}><line x1="66" x2="580" y1={y} y2={y} /><text x="58" y={y + 4} textAnchor="end">{compactMoney(chartMaximum * (1 - tick / 4))}</text></g>;
-                })}
-                {chartPoints.length > 1 && <path className="fee-account-chart-area" d={chartArea} />}
-                {chartPoints.length > 1 && <path className="fee-account-chart-line" d={chartLine} />}
-                {chartPoints.map((point) => <g key={point.key}><circle cx={point.x} cy={point.y} r="4" /><text className="fee-account-chart-month" x={point.x} y="211" textAnchor="middle">{point.label}</text></g>)}
-              </svg>
-            </div>
-          ) : (
-            <div className="fee-account-chart-empty"><BarChart3 aria-hidden="true" /><p>No confirmed fee payments in this range yet.</p></div>
-          )}
-        </article>
+      <nav className="fa-steps" aria-label="Fee workflow">
+        <button type="button" className={activeStructures.length ? 'done' : 'next'} onClick={() => (feeStructures.length ? setTab('structures') : openCreateStructureForm())}>
+          <span className="fa-step-num">{activeStructures.length ? <CheckCircle2 size={16} aria-hidden="true" /> : 1}</span>
+          <span><strong>Define fees</strong><small>{activeStructures.length ? `${activeStructures.length} active fee${activeStructures.length === 1 ? '' : 's'}` : 'Set amounts, period and who pays'}</small></span>
+        </button>
+        <span className="fa-step-arrow" aria-hidden="true"><ChevronRight size={16} /></span>
+        <button type="button" className={accounts.length ? 'done' : activeStructures.length ? 'next' : ''} onClick={openNewFeeAccountAction} disabled={loading || academicPeriods.length === 0}>
+          <span className="fa-step-num">{accounts.length ? <CheckCircle2 size={16} aria-hidden="true" /> : 2}</span>
+          <span><strong>Generate accounts</strong><small>{accounts.length ? `${accounts.length} student account${accounts.length === 1 ? '' : 's'}` : 'Bill enrolled students'}</small></span>
+        </button>
+        <span className="fa-step-arrow" aria-hidden="true"><ChevronRight size={16} /></span>
+        <button type="button" className={pendingPayments.length || accountsWithBalance ? 'next' : accounts.length ? 'done' : ''} onClick={() => (pendingPayments.length ? setTab('verify') : viewAllAccounts())}>
+          <span className="fa-step-num">{accounts.length && !accountsWithBalance ? <CheckCircle2 size={16} aria-hidden="true" /> : 3}</span>
+          <span><strong>Collect payments</strong><small>{pendingPayments.length ? `${pendingPayments.length} payment${pendingPayments.length === 1 ? '' : 's'} to verify` : accounts.length ? `${accountsWithBalance} with a balance · ${overdueAccounts} overdue` : 'Record payments, issue receipts'}</small></span>
+        </button>
+      </nav>
 
-        <article className="fee-account-panel fee-account-quick-actions">
-          <div className="fee-account-panel-heading"><div><h2><ArrowUpRight aria-hidden="true" /> Quick Actions</h2><p>Common account management tasks</p></div></div>
-          <div className="fee-quick-action-grid">
-            <button type="button" onClick={openNewFeeAccountAction}><span className="quick-tone-blue"><Users aria-hidden="true" /></span><span>Add Fee<br />Account</span></button>
-            <button type="button" onClick={() => goToFinanceSection('Payments')}><span className="quick-tone-green"><CreditCard aria-hidden="true" /></span><span>Record<br />Payment</span></button>
-            <button type="button" onClick={() => setShowStatementModal(true)} disabled={!dashboardAccounts.length}><span className="quick-tone-purple"><FilePlus aria-hidden="true" /></span><span>Generate<br />Statement</span></button>
-            <button type="button" onClick={viewAllAccounts}><span className="quick-tone-orange"><Eye aria-hidden="true" /></span><span>View All<br />Accounts</span></button>
-          </div>
-        </article>
-      </section>
+      <div className="fa-tabs" role="tablist" aria-label="Fee account views">
+        {([
+          ['verify', 'Verify payments', pendingPayments.length],
+          ['accounts', 'Student accounts', dashboardAccounts.length],
+          ['structures', 'Fee structures', feeStructures.length],
+          ['students', 'Students', students.length],
+          ['insights', 'Collections & alerts', null],
+        ] as [FeeTab, string, number | null][]).map(([key, label, count]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+            {label}
+            {count !== null && <span className={`fa-tab-count${key === 'verify' && count > 0 ? ' alert' : ''}`}>{count}</span>}
+          </button>
+        ))}
+      </div>
 
       {showStructureForm && (
         <div
@@ -1378,222 +1446,252 @@ export function FeeAccountsWorkspace() {
               programme fee.
             </p>
 
-          <div className="flow-fields">
-            <label className="flow-field">
-              Fee structure name *
-              <input
-                type="text"
-                value={structureForm.name}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    name: event.target.value,
-                  }))
-                }
-                placeholder="e.g. Semester 1 Tuition Fee"
-                maxLength={150}
-                required
-              />
-            </label>
-
-            <label className="flow-field">
-              Fee category *
-              <select
-                value={structureForm.category}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    category: event.target.value as FeeCategory,
-                  }))
-                }
-                required
-              >
-                {Object.entries(feeCategoryLabels).map(([value, label]) => (
-                  <option value={value} key={value}>{label}</option>
-                ))}
-              </select>
-              <small>Issued receipts inherit and keep this category.</small>
-            </label>
-
-            <label className="flow-field">
-              Fee amount (MWK) *
-              <input
-                type="number"
-                value={structureForm.amount}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    amount: event.target.value,
-                  }))
-                }
-                placeholder="Enter fee amount"
-                min="0.01"
-                step="0.01"
-                required
-              />
-            </label>
-
-            <label className="flow-field">
-              Academic period *
-              <select
-                value={structureForm.academicPeriodId}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    academicPeriodId: event.target.value,
-                  }))
-                }
-                required
-              >
-                <option value="">Select academic period</option>
-
-                {academicPeriods.map((period) => (
-                  <option key={period.id} value={period.id}>
-                    {period.name} · {period.academicYear} · {period.semester}
-                    {period.isCurrent ? ' (Current)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flow-field">
-              Fee applies to *
-              <select
-                value={structureForm.scope}
-                disabled={feeScopeLocked}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    scope: event.target.value as FeeStructureFormState['scope'],
-                    programId: '',
-                    studentId: '',
-                  }))
-                }
-              >
-                <option value="ALL">All active students</option>
-                <option value="PROGRAMME">A programme</option>
-                <option value="STUDENT">One student</option>
-              </select>
-              {feeScopeLocked && (
-                <small>
-                  Recipients cannot be changed after fee accounts have been
-                  generated. Create a new fee structure to change the scope.
-                </small>
-              )}
-            </label>
-
-            {structureForm.scope === 'PROGRAMME' && (
+            <div className="flow-fields">
               <label className="flow-field">
-                Programme *
+                Fee structure name *
+                <input
+                  type="text"
+                  value={structureForm.name}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      name: event.target.value,
+                    }))
+                  }
+                  placeholder="e.g. Semester 1 Tuition Fee"
+                  maxLength={150}
+                  required
+                />
+              </label>
+
+              <label className="flow-field">
+                Fee category *
                 <select
-                  value={structureForm.programId}
+                  value={structureForm.category}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      category: event.target.value as FeeCategory,
+                    }))
+                  }
+                  required
+                >
+                  {Object.entries(feeCategoryLabels).map(([value, label]) => (
+                    <option value={value} key={value}>{label}</option>
+                  ))}
+                </select>
+                <small>Issued receipts inherit and keep this category.</small>
+              </label>
+
+              <label className="flow-field">
+                Fee amount (MWK) *
+                <input
+                  type="number"
+                  value={structureForm.amount}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      amount: event.target.value,
+                    }))
+                  }
+                  placeholder="Enter fee amount"
+                  min="0.01"
+                  step="0.01"
+                  required
+                />
+              </label>
+
+              <label className="flow-field">
+                Academic period *
+                <select
+                  value={structureForm.academicPeriodId}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      academicPeriodId: event.target.value,
+                    }))
+                  }
+                  required
+                >
+                  <option value="">Select academic period</option>
+
+                  {academicPeriods.map((period) => (
+                    <option key={period.id} value={period.id}>
+                      {period.name} · {period.academicYear} · {period.semester}
+                      {period.isCurrent ? ' (Current)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flow-field">
+                Fee applies to *
+                <select
+                  value={structureForm.scope}
                   disabled={feeScopeLocked}
                   onChange={(event) =>
                     setStructureForm((current) => ({
                       ...current,
-                      programId: event.target.value,
+                      scope: event.target.value as FeeStructureFormState['scope'],
+                      programId: '',
+                      studentId: '',
                     }))
                   }
-                  required
                 >
-                  <option value="">Select programme</option>
+                  <option value="ALL">All active students</option>
+                  <option value="PROGRAMME">A programme</option>
+                  <option value="STUDENT">One student</option>
+                </select>
+                {feeScopeLocked && (
+                  <small>
+                    Recipients cannot be changed after fee accounts have been
+                    generated. Create a new fee structure to change the scope.
+                  </small>
+                )}
+              </label>
 
-                  {programs
-                    .filter((program) => program.isActive)
-                    .map((program) => (
-                      <option key={program.id} value={program.id}>
-                        {program.code} · {program.name}
+              {structureForm.scope === 'PROGRAMME' && (
+                <label className="flow-field">
+                  Programme *
+                  <select
+                    value={structureForm.programId}
+                    disabled={feeScopeLocked}
+                    onChange={(event) =>
+                      setStructureForm((current) => ({
+                        ...current,
+                        programId: event.target.value,
+                      }))
+                    }
+                    required
+                  >
+                    <option value="">Select programme</option>
+
+                    {programs
+                      .filter((program) => program.isActive)
+                      .map((program) => (
+                        <option key={program.id} value={program.id}>
+                          {program.code} · {program.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+
+              {structureForm.scope === 'STUDENT' && (
+                <label className="flow-field">
+                  Active student *
+                  <select
+                    value={structureForm.studentId}
+                    onChange={(event) =>
+                      setStructureForm((current) => ({
+                        ...current,
+                        studentId: event.target.value,
+                      }))
+                    }
+                    required
+                    disabled={
+                      feeScopeLocked ||
+                      (!students.length && !structureForm.studentId)
+                    }
+                  >
+                    <option value="">Select enrolled student</option>
+                    {(() => {
+                      const selectedStructure = feeStructures.find(
+                        (structure) => structure.id === editingStructureId,
+                      );
+                      const selectedStudent = selectedStructure?.student;
+
+                      if (
+                        !selectedStudent ||
+                        students.some((student) => student.id === selectedStudent.id)
+                      ) {
+                        return null;
+                      }
+
+                      return (
+                        <option value={selectedStudent.id}>
+                          {studentName(selectedStudent) || 'Name unavailable'} ·{' '}
+                          {selectedStudent.studentNumber || 'No student number'} ·
+                          {' '}
+                          {selectedStudent.status === 'ACTIVE'
+                            ? 'Unavailable'
+                            : 'Inactive'}
+                        </option>
+                      );
+                    })()}
+                    {students.map((student) => (
+                      <option key={student.id} value={student.id}>
+                        {studentName(student) || 'Name unavailable'} ·{' '}
+                        {student.studentNumber || 'No student number'} ·{' '}
+                        {student.program || 'Programme not specified'}
                       </option>
                     ))}
-                </select>
-              </label>
-            )}
+                  </select>
+                  {!students.length && !structureForm.studentId && (
+                    <small>No active enrolled students are available.</small>
+                  )}
+                </label>
+              )}
 
-            {structureForm.scope === 'STUDENT' && (
               <label className="flow-field">
-                Active student *
-                <select
-                  value={structureForm.studentId}
+                Payment due date
+                <input
+                  type="date"
+                  value={structureForm.dueDate}
                   onChange={(event) =>
                     setStructureForm((current) => ({
                       ...current,
-                      studentId: event.target.value,
+                      dueDate: event.target.value,
                     }))
                   }
-                  required
-                  disabled={
-                    feeScopeLocked ||
-                    (!students.length && !structureForm.studentId)
+                />
+              </label>
+
+              <label className="flow-field">
+                Status
+                <select
+                  value={structureForm.status}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      status: event.target.value as FeeStructureStatus,
+                    }))
                   }
                 >
-                  <option value="">Select enrolled student</option>
-                  {(() => {
-                    const selectedStructure = feeStructures.find(
-                      (structure) => structure.id === editingStructureId,
-                    );
-                    const selectedStudent = selectedStructure?.student;
-
-                    if (
-                      !selectedStudent ||
-                      students.some((student) => student.id === selectedStudent.id)
-                    ) {
-                      return null;
-                    }
-
-                    return (
-                      <option value={selectedStudent.id}>
-                        {studentName(selectedStudent) || 'Name unavailable'} ·{' '}
-                        {selectedStudent.studentNumber || 'No student number'} ·
-                        {' '}
-                        {selectedStudent.status === 'ACTIVE'
-                          ? 'Unavailable'
-                          : 'Inactive'}
-                      </option>
-                    );
-                  })()}
-                  {students.map((student) => (
-                    <option key={student.id} value={student.id}>
-                      {studentName(student) || 'Name unavailable'} ·{' '}
-                      {student.studentNumber || 'No student number'} ·{' '}
-                      {student.program || 'Programme not specified'}
-                    </option>
-                  ))}
+                  <option value="ACTIVE">Active</option>
+                  <option value="INACTIVE">Inactive</option>
                 </select>
-                {!students.length && !structureForm.studentId && (
-                  <small>No active enrolled students are available.</small>
-                )}
               </label>
-            )}
 
-            <label className="flow-field">
-              Payment due date
-              <input
-                type="date"
-                value={structureForm.dueDate}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    dueDate: event.target.value,
-                  }))
-                }
-              />
-            </label>
+              <label className="flow-field">
+                Description
+                <textarea
+                  value={structureForm.description}
+                  onChange={(event) =>
+                    setStructureForm((current) => ({
+                      ...current,
+                      description: event.target.value,
+                    }))
+                  }
+                  placeholder="Optional fee description"
+                  rows={3}
+                  maxLength={500}
+                />
+              </label>
+            </div>
 
-            <label className="flow-field">
-              Status
-              <select
-                value={structureForm.status}
-                onChange={(event) =>
-                  setStructureForm((current) => ({
-                    ...current,
-                    status: event.target.value as FeeStructureStatus,
-                  }))
-                }
+            <div className="flow-actions">
+              <button
+                type="submit"
+                className="flow-button"
+                disabled={savingStructure}
               >
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
-            </label>
+                {savingStructure
+                  ? 'Saving…'
+                  : editingStructureId
+                    ? 'Save Changes'
+                    : 'Create Fee Structure'}
+              </button>
 
             <label className="flow-field">
               Description
@@ -2398,52 +2496,53 @@ export function FeeAccountsWorkspace() {
         </div>
       )}
 
-      <section className="fee-account-register-layout">
-        <article className="fee-account-panel fee-account-register" id="student-fee-accounts">
-          <div className="fee-account-panel-heading fee-register-heading">
-            <div><h2><Users aria-hidden="true" /> Student Fee Accounts</h2><p>{filteredAccounts.length.toLocaleString('en-GB')} accounts match the selected filters</p></div>
-            <button type="button" className="fee-refresh-button" onClick={() => { setLoading(true); void loadData(); }} disabled={loading}>
-              <RefreshCw size={14} aria-hidden="true" /> {loading ? 'Refreshing…' : 'Refresh'}
-            </button>
-          </div>
+      {tab === 'accounts' && (
+        <section className="fa-panel">
+          <article className="fee-account-panel fee-account-register" id="student-fee-accounts">
+            <div className="fee-account-panel-heading fee-register-heading">
+              <div><h2><Users aria-hidden="true" /> Student Fee Accounts</h2><p>{filteredAccounts.length.toLocaleString('en-GB')} accounts match the selected filters</p></div>
+              <button type="button" className="fee-refresh-button" onClick={() => { setLoading(true); void loadData(); }} disabled={loading}>
+                <RefreshCw size={14} aria-hidden="true" /> {loading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
 
-          <div className="fee-account-filters">
-            <label className="fee-search-box">
-              <Search size={16} aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="Search fee accounts"
-                placeholder="Search by student name, ID, email or fee..."
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
-              />
-            </label>
-            <label>
-              <span className="sr-only">Programme</span>
-              <select aria-label="Filter by programme" value={programFilter} onChange={(event) => { setProgramFilter(event.target.value); setAccountPage(1); }}>
-                <option value="ALL">All Programmes</option>
-                {programOptions.map((program) => <option value={program} key={program}>{program}</option>)}
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Account status</span>
-              <select aria-label="Filter by account status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setAccountPage(1); }}>
-                <option value="ALL">All Statuses</option>
-                <option value="OPEN">Open</option>
-                <option value="PAID">Paid</option>
-                <option value="OVERDUE">Overdue</option>
-                <option value="CLOSED">Closed</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Fee structure</span>
-              <select aria-label="Filter by fee structure" value={structureFilter} onChange={(event) => { setStructureFilter(event.target.value); setAccountPage(1); }}>
-                <option value="ALL">All Fee Structures</option>
-                {feeStructures.map((structure) => <option key={structure.id} value={structure.id}>{structure.name}</option>)}
-              </select>
-            </label>
-            <button type="button" className="fee-search-button" onClick={() => { setSearch(searchInput); setAccountPage(1); }}>Search</button>
-          </div>
+            <div className="fee-account-filters">
+              <label className="fee-search-box">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search fee accounts"
+                  placeholder="Search by student name, ID, email or fee..."
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                />
+              </label>
+              <label>
+                <span className="sr-only">Programme</span>
+                <select aria-label="Filter by programme" value={programFilter} onChange={(event) => { setProgramFilter(event.target.value); setAccountPage(1); }}>
+                  <option value="ALL">All Programmes</option>
+                  {programOptions.map((program) => <option value={program} key={program}>{program}</option>)}
+                </select>
+              </label>
+              <label>
+                <span className="sr-only">Account status</span>
+                <select aria-label="Filter by account status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setAccountPage(1); }}>
+                  <option value="ALL">All Statuses</option>
+                  <option value="OPEN">Open</option>
+                  <option value="PAID">Paid</option>
+                  <option value="OVERDUE">Overdue</option>
+                  <option value="CLOSED">Closed</option>
+                </select>
+              </label>
+              <label>
+                <span className="sr-only">Fee structure</span>
+                <select aria-label="Filter by fee structure" value={structureFilter} onChange={(event) => { setStructureFilter(event.target.value); setAccountPage(1); }}>
+                  <option value="ALL">All Fee Structures</option>
+                  {feeStructures.map((structure) => <option key={structure.id} value={structure.id}>{structure.name}</option>)}
+                </select>
+              </label>
+              <button type="button" className="fee-search-button" onClick={() => { setSearch(searchInput); setAccountPage(1); }}>Search</button>
+            </div>
 
           <div className="fee-account-table-wrap">
             <table className="fee-account-table">
@@ -2474,56 +2573,239 @@ export function FeeAccountsWorkspace() {
                               {isHistoryExpanded ? 'Hide' : 'View'}
                             </button>
                             <button type="button" onClick={() => openPaymentForm(account)} disabled={account.status === 'CLOSED' || Number(account.balance) <= 0}>Pay</button>
-                          </div>
-                        </td>
-                      </tr>
-                      {isHistoryExpanded && (
-                        <tr className="fee-account-detail-row">
-                          <td colSpan={8}>
-                            <div className="fee-account-detail">
-                              <div className="fee-account-detail-summary">
-                                <span><small>Fee structure</small><strong>{account.feeStructure.name}</strong></span>
-                                <span><small>Category</small><strong>{feeCategoryLabels[account.feeStructure.category]}</strong></span>
-                                <span><small>Academic period</small><strong>{account.feeStructure.academicPeriod.name} · {account.feeStructure.academicPeriod.academicYear}</strong></span>
-                                <span><small>Due date</small><strong>{date(account.feeStructure.dueDate)}</strong></span>
-                              </div>
-                              <h3>Payment History</h3>
-                              {account.payments.length === 0 ? <p>No payments have been recorded for this account.</p> : (
-                                <div className="fee-payment-history-list">
-                                  {account.payments.map((payment) => (
-                                    <div className="fee-payment-history-row" key={payment.id}>
-                                      <span><strong>{money(payment.amount)}</strong><small>{date(payment.paidAt)} · {paymentMethodLabels[payment.method]}</small></span>
-                                      <span>{payment.reference || payment.receipt?.receiptNumber || 'No reference'}</span>
-                                      <span className={`fee-payment-history-status status-${payment.status.toLowerCase()}`}>{payment.status.charAt(0) + payment.status.slice(1).toLowerCase()}</span>
-                                      {payment.receipt && <button type="button" onClick={() => setPreviewReceipt(buildPrintableReceipt(account, payment))}>View / Print Receipt</button>}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
                             </div>
                           </td>
                         </tr>
-                      )}
-                    </Fragment>
+                        {isHistoryExpanded && (
+                          <tr className="fee-account-detail-row">
+                            <td colSpan={8}>
+                              <div className="fee-account-detail">
+                                <div className="fee-account-detail-summary">
+                                  <span><small>Fee structure</small><strong>{account.feeStructure.name}</strong></span>
+                                  <span><small>Category</small><strong>{feeCategoryLabels[account.feeStructure.category]}</strong></span>
+                                  <span><small>Academic period</small><strong>{account.feeStructure.academicPeriod.name} · {account.feeStructure.academicPeriod.academicYear}</strong></span>
+                                  <span><small>Due date</small><strong>{date(account.feeStructure.dueDate)}</strong></span>
+                                </div>
+                                <h3>Payment History</h3>
+                                {account.payments.length === 0 ? <p>No payments have been recorded for this account.</p> : (
+                                  <div className="fee-payment-history-list">
+                                    {account.payments.map((payment) => (
+                                      <div className="fee-payment-history-row" key={payment.id}>
+                                        <span><strong>{money(payment.amount)}</strong><small>{date(payment.paidAt)} · {paymentMethodLabels[payment.method]}</small></span>
+                                        <span>{payment.reference || payment.receipt?.receiptNumber || 'No reference'}</span>
+                                        <span className={`fee-payment-history-status status-${payment.status.toLowerCase()}`}>{payment.status.charAt(0) + payment.status.slice(1).toLowerCase()}</span>
+                                        {payment.receipt && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const printable = buildPrintableReceipt(account, payment);
+                                              if (printable) setPreviewReceipt(printable);
+                                            }}
+                                          >
+                                            View / Print Receipt
+                                          </button>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="fee-account-table-footer">
+              <span>Showing {filteredAccounts.length ? (currentAccountPage - 1) * accountPageSize + 1 : 0}–{Math.min(currentAccountPage * accountPageSize, filteredAccounts.length)} of {filteredAccounts.length.toLocaleString('en-GB')} accounts</span>
+              <div className="fee-account-pagination">
+                <button type="button" aria-label="Previous page" disabled={currentAccountPage <= 1} onClick={() => setAccountPage((page) => Math.max(1, page - 1))}><ChevronLeft size={15} aria-hidden="true" /></button>
+                <span>Page {currentAccountPage} of {totalAccountPages}</span>
+                <button type="button" aria-label="Next page" disabled={currentAccountPage >= totalAccountPages} onClick={() => setAccountPage((page) => Math.min(totalAccountPages, page + 1))}><ChevronRight size={15} aria-hidden="true" /></button>
+              </div>
+            </div>
+          </article>
+        </section>
+      )}
+
+      {tab === 'verify' && (
+        <section className="fee-account-panel fa-panel" id="verify-payments">
+          <div className="fee-account-panel-heading">
+            <div>
+              <h2><FileCheck2 aria-hidden="true" /> Verify student payments</h2>
+              <p>Payments students made by bank, Airtel Money or TNM Mpamba. Check the proof against your statement, then approve to credit the account and issue a receipt, or reject with a reason.</p>
+            </div>
+          </div>
+          {verifyMessage && <p className="fa-verify-message" role="status">{verifyMessage}</p>}
+          <div className="fee-account-table-wrap">
+            <table className="fee-account-table fa-table">
+              <thead>
+                <tr><th>Submitted</th><th>Student</th><th>Fee</th><th>Payment</th><th>Amount</th><th>Proof</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={7} className="fee-table-empty">Loading payments…</td></tr>
+                ) : pendingPayments.length === 0 ? (
+                  <tr><td colSpan={7} className="fee-table-empty">No payments waiting. When a student submits a payment with proof it appears here.</td></tr>
+                ) : pendingPayments.map((payment) => {
+                  const { student, feeStructure, balance } = payment.studentFeeAccount;
+                  return (
+                    <tr key={payment.id}>
+                      <td><strong>{date(payment.createdAt)}</strong><small>Paid {date(payment.paidAt)}</small></td>
+                      <td>
+                        <strong>{[student.user.firstName, student.user.surname].join(' ')}</strong>
+                        <small>{student.studentNumber ?? 'No student number'}{student.program ? ` · ${student.program}` : ''}</small>
+                      </td>
+                      <td><strong>{feeStructure.name}</strong><small>Balance {money(balance)}</small></td>
+                      <td>
+                        <span className={`fa-method fa-method-${payment.method.toLowerCase()}`}>{paymentMethodLabels[payment.method]}</span>
+                        <small><code className="fa-ref">{payment.reference ?? '—'}</code></small>
+                      </td>
+                      <td><strong>{money(payment.amount)}</strong></td>
+                      <td>
+                        {payment.proofUrl ? (
+                          <button type="button" className="fa-link" onClick={() => void openResource(payment.proofUrl!, { fileName: payment.proofName ?? undefined })}>
+                            View proof
+                          </button>
+                        ) : '—'}
+                      </td>
+                      <td>
+                        <button type="button" className="fee-header-button fee-header-primary fa-review-button" onClick={() => { setReviewing(payment); setReviewMode('approve'); setReviewNote(''); setReviewError(''); }}>
+                          Review
+                        </button>
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          <div className="fee-account-table-footer">
-            <span>Showing {filteredAccounts.length ? (currentAccountPage - 1) * accountPageSize + 1 : 0}–{Math.min(currentAccountPage * accountPageSize, filteredAccounts.length)} of {filteredAccounts.length.toLocaleString('en-GB')} accounts</span>
-            <div className="fee-account-pagination">
-              <button type="button" aria-label="Previous page" disabled={currentAccountPage <= 1} onClick={() => setAccountPage((page) => Math.max(1, page - 1))}><ChevronLeft size={15} aria-hidden="true" /></button>
-              <span>Page {currentAccountPage} of {totalAccountPages}</span>
-              <button type="button" aria-label="Next page" disabled={currentAccountPage >= totalAccountPages} onClick={() => setAccountPage((page) => Math.min(totalAccountPages, page + 1))}><ChevronRight size={15} aria-hidden="true" /></button>
+        </section>
+      )}
+
+      {reviewing && (
+        <div
+          className="fa-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review payment"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !reviewBusy) setReviewing(null);
+          }}
+        >
+          <form
+            className="flow-form fa-modal-card fa-review-card"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleReviewPayment();
+            }}
+          >
+            <h3>Review payment</h3>
+            <p>
+              {[reviewing.studentFeeAccount.student.user.firstName, reviewing.studentFeeAccount.student.user.surname].join(' ')} ·{' '}
+              {reviewing.studentFeeAccount.feeStructure.name}
+            </p>
+            <dl className="fa-review-facts">
+              <div><dt>Amount</dt><dd><strong>{money(reviewing.amount)}</strong></dd></div>
+              <div><dt>Mode of payment</dt><dd>{paymentMethodLabels[reviewing.method]}</dd></div>
+              <div><dt>Reference</dt><dd><code className="fa-ref">{reviewing.reference ?? '—'}</code></dd></div>
+              <div><dt>Date paid</dt><dd>{date(reviewing.paidAt)}</dd></div>
+              <div><dt>Current balance</dt><dd>{money(reviewing.studentFeeAccount.balance)}</dd></div>
+              <div><dt>Balance after approval</dt><dd>{money(Math.max(0, Number(reviewing.studentFeeAccount.balance) - Number(reviewing.amount)))}</dd></div>
+            </dl>
+            {reviewing.notes && <p className="fa-review-notes"><strong>Student note:</strong> {reviewing.notes}</p>}
+            {reviewing.proofUrl && (
+              <button type="button" className="fa-proof-open" onClick={() => void openResource(reviewing.proofUrl!, { fileName: reviewing.proofName ?? undefined })}>
+                <FileCheck2 size={16} aria-hidden="true" /> Open proof of payment{reviewing.proofName ? ` · ${reviewing.proofName}` : ''}
+              </button>
+            )}
+            <div className="fa-review-choice" role="radiogroup" aria-label="Decision">
+              <label className={reviewMode === 'approve' ? 'active approve' : ''}>
+                <input type="radio" name="review-mode" checked={reviewMode === 'approve'} onChange={() => { setReviewMode('approve'); setReviewError(''); }} />
+                <CheckCircle2 size={16} aria-hidden="true" /> Approve
+                <small>Money received. Credit the account and issue a receipt.</small>
+              </label>
+              <label className={reviewMode === 'reject' ? 'active reject' : ''}>
+                <input type="radio" name="review-mode" checked={reviewMode === 'reject'} onChange={() => { setReviewMode('reject'); setReviewError(''); }} />
+                <AlertTriangle size={16} aria-hidden="true" /> Reject
+                <small>Not found, or the proof does not match. The student is told why.</small>
+              </label>
             </div>
+            <label className="flow-field">
+              <span>{reviewMode === 'approve' ? 'Note for the student (optional)' : 'Reason for rejecting (required)'}</span>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={reviewNote}
+                onChange={(event) => setReviewNote(event.target.value)}
+                placeholder={reviewMode === 'approve' ? 'e.g. Confirmed on NBM statement' : 'e.g. Reference not found on our Airtel Money statement'}
+              />
+            </label>
+            {reviewError && <p className="fa-review-error" role="alert">{reviewError}</p>}
+            <div className="flow-actions">
+              <button type="submit" className={`flow-button${reviewMode === 'reject' ? ' fa-danger' : ''}`} disabled={reviewBusy}>
+                {reviewBusy ? 'Saving…' : reviewMode === 'approve' ? `Approve ${money(reviewing.amount)}` : 'Reject payment'}
+              </button>
+              <button type="button" className="flow-outline" onClick={() => setReviewing(null)} disabled={reviewBusy}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {tab === 'insights' && (
+        <section className="fee-account-overview-grid fa-insights">
+        <article className="fee-account-panel fee-account-trend">
+          <div className="fee-account-panel-heading">
+            <div><h2><BarChart3 aria-hidden="true" /> Fee Collection Trend</h2><p>Confirmed student payments by month</p></div>
+            <div className="fee-account-trend-ranges" role="group" aria-label="Fee collection chart range">
+              {(['6M', '12M', 'ALL'] as AccountTrendRange[]).map((range) => (
+                <button
+                  type="button"
+                  key={range}
+                  className={trendRange === range ? 'active' : ''}
+                  aria-pressed={trendRange === range}
+                  onClick={() => setTrendRange(range)}
+                >{range}</button>
+              ))}
+            </div>
+          </div>
+          {loading ? (
+            <div className="fee-account-chart-empty">Loading payment history…</div>
+          ) : trendData.some((month) => month.amount > 0) ? (
+            <div className="fee-account-chart">
+              <svg viewBox="0 0 600 220" role="img" aria-label={`Fee collection trend, ${trendRange.toLowerCase()} range`}>
+                <defs><linearGradient id="fee-collection-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#2c75dc" stopOpacity=".22" /><stop offset="100%" stopColor="#2c75dc" stopOpacity="0" /></linearGradient></defs>
+                {[0, 1, 2, 3, 4].map((tick) => {
+                  const y = 40 + tick * 35.5;
+                  return <g key={tick}><line x1="52" x2="572" y1={y} y2={y} /><text x="43" y={y + 4} textAnchor="end">{compactMoney(chartMaximum * (1 - tick / 4))}</text></g>;
+                })}
+                {chartPoints.length > 1 && <path className="fee-account-chart-area" d={chartArea} />}
+                {chartPoints.length > 1 && <path className="fee-account-chart-line" d={chartLine} />}
+                {chartPoints.map((point) => <g key={point.key}><circle cx={point.x} cy={point.y} r="4" /><text className="fee-account-chart-month" x={point.x} y="211" textAnchor="middle">{point.label}</text></g>)}
+              </svg>
+            </div>
+          ) : (
+            <div className="fee-account-chart-empty"><BarChart3 aria-hidden="true" /><p>No confirmed fee payments in this range yet.</p></div>
+          )}
+        </article>
+
+        <article className="fee-account-panel fee-account-quick-actions">
+          <div className="fee-account-panel-heading"><div><h2><ArrowUpRight aria-hidden="true" /> Quick Actions</h2><p>Common account management tasks</p></div></div>
+          <div className="fee-quick-action-grid">
+            <button type="button" onClick={openNewFeeAccountAction}><span className="quick-tone-blue"><Users aria-hidden="true" /></span><span>Add Fee<br />Account</span></button>
+            <button type="button" onClick={() => goToFinanceSection('Payments')}><span className="quick-tone-green"><CreditCard aria-hidden="true" /></span><span>Record<br />Payment</span></button>
+            <button type="button" onClick={() => setShowStatementModal(true)} disabled={!dashboardAccounts.length}><span className="quick-tone-purple"><FilePlus aria-hidden="true" /></span><span>Generate<br />Statement</span></button>
+            <button type="button" onClick={viewAllAccounts}><span className="quick-tone-orange"><Eye aria-hidden="true" /></span><span>View All<br />Accounts</span></button>
           </div>
         </article>
 
         <aside className="fee-account-panel fee-account-alerts">
           <div className="fee-account-alerts-heading">
             <div><h2><AlertTriangle aria-hidden="true" /> Alerts &amp; Notifications</h2><span>{loading ? 'Loading live alerts…' : `${Number(accountsWithBalance > 0) + Number(Boolean(recentPayment)) + Number(pendingRequisitions > 0) + Number(activeStructures.length > 0)} current items`}</span></div>
-            <button type="button" onClick={() => goToFinanceSection('Notifications')}>View All <ArrowUpRight size={14} aria-hidden="true" /></button>
+            <button type="button" onClick={openNotifications}>View All <ArrowUpRight size={14} aria-hidden="true" /></button>
           </div>
           {loading ? (
             <div className="fee-alert-empty">Loading live Finance alerts…</div>
@@ -2549,7 +2831,7 @@ export function FeeAccountsWorkspace() {
                     setSearchInput(searchTerm);
                     setAccountPage(1);
                     setExpandedHistoryId(recentPayment.account.id);
-                    window.requestAnimationFrame(() => document.getElementById('student-fee-accounts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+                    setTab('accounts');
                   }}
                 >
                   <span className="fee-alert-symbol alert-info"><CreditCard aria-hidden="true" /></span>
@@ -2565,7 +2847,7 @@ export function FeeAccountsWorkspace() {
                 </button>
               )}
               {activeStructures.length > 0 && (
-                <button type="button" onClick={() => document.getElementById('fee-structures')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                <button type="button" onClick={() => setTab('structures')}>
                   <span className="fee-alert-symbol alert-success"><CheckCircle2 aria-hidden="true" /></span>
                   <span><strong>{activeStructures.length} active fee structure{activeStructures.length === 1 ? '' : 's'}</strong><small>Available for account generation</small></span>
                   <span className="fee-alert-view">View</span>
@@ -2578,8 +2860,10 @@ export function FeeAccountsWorkspace() {
           )}
           <p className="fee-alert-note"><CheckCircle2 size={15} aria-hidden="true" /> Account totals and alerts use live fee and requisition records.</p>
         </aside>
-      </section>
+        </section>
+      )}
 
+      {tab === 'students' && (
       <article className="fee-account-panel fee-account-register" id="enrolled-students" style={{ marginBottom: '14px' }}>
         <div className="fee-account-panel-heading fee-register-heading">
           <div>
@@ -2755,7 +3039,9 @@ export function FeeAccountsWorkspace() {
           </>
         )}
       </article>
+      )}
 
+      {tab === 'structures' && (
       <section className="flow-form" id="fee-structures">
         <div className="flow-item-top">
           <div>
@@ -2980,6 +3266,7 @@ export function FeeAccountsWorkspace() {
           </>
         )}
       </section>
+      )}
 
       {showStatementModal && (() => {
         const resolveStatementRange = (): { from?: string; to?: string; label: string } => {

@@ -23,6 +23,8 @@
 # misc
 .DS_Store
 *.pem
+/certificates
+/.local-certutil
 
 # debug
 npm-debug.log*

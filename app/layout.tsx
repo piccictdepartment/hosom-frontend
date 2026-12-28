@@ -5,6 +5,7 @@ import './globals.css';
 const dmSans = DM_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-dm-sans' });
 const playfair = Playfair_Display({ subsets: ['latin'], weight: ['500', '600', '700'], style: ['normal', 'italic'], variable: '--font-playfair' });
 import { AuthProvider } from '@/components/providers/auth-provider';
+import { UploadTray } from '@/components/uploads/upload-tray';
 import { WorkflowProvider } from '@/components/providers/workflow-provider';
 import './workflows.css';
 import './public-content.css';
@@ -31,10 +32,11 @@ export const metadata: Metadata = { title: { default: 'HOSOM | Hope School of Mi
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${dmSans.variable} ${playfair.variable}`}>
-      <body>
+      <body suppressHydrationWarning>
         <AuthProvider>
           <WorkflowProvider>{children}</WorkflowProvider>
         </AuthProvider>
+        <UploadTray />
       </body>
     </html>
   );

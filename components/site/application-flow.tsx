@@ -342,7 +342,10 @@ export function ApplicationFlow() {
             <p>
               Thank you, {submittedApplication.firstName}{' '}
               {submittedApplication.surname}. Your application has been
-              received by HOSOM.
+              received by HOSOM. A confirmation email with your application
+              reference has been sent to{' '}
+              <strong>{submittedApplication.email}</strong>. If you cannot
+              find it, please check your spam or junk folder.
             </p>
 
             <div className="application-review">

@@ -689,3 +689,10 @@
     padding: 22px;
   }
 }
+
+.sau-form-note {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: #5b6b80;
+}
