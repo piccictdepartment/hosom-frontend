@@ -52,7 +52,22 @@ export interface RecordDocumentItem {
   createdAt: string;
 }
 
-export type KeptDocument = RecordDocumentItem & { keptAt: string; record: Pick<RecordItem, 'id' | 'title' | 'category' | 'otherCategory'> | null };
+export type KeptDocument = RecordDocumentItem & { keptAt: string; record: Pick<RecordItem, 'id' | 'title' | 'category' | 'otherCategory' | 'status'> | null };
+
+export interface RecordDocumentVersion {
+  id: string;
+  fileUrl: string;
+  sizeBytes: number;
+  editedById: string | null;
+  createdAt: string;
+}
+
+export async function listRecordDocumentVersions(documentId: string): Promise<RecordDocumentVersion[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/documents/${documentId}/versions`, { headers: getAuthHeaders(), cache: 'no-store' });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json?.error?.message || 'Failed to load document versions');
+  return json.data;
+}
 
 export async function listKeptDocuments(): Promise<KeptDocument[]> {
   const res = await fetch(`${getApiBaseUrl()}/api/records/kept-documents`, { headers: getAuthHeaders(), cache: 'no-store' });
