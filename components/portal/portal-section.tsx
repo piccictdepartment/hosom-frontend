@@ -46,6 +46,15 @@ import { WorkflowWorkspace } from '@/components/portal/workflow-workspace';
 import { AdmissionsWorkspace } from '@/components/portal/admissions-workspace';
 import { IntakeManagementWorkspace } from '@/components/portal/intake-management-workspace';
 import { FeeAccountsWorkspace } from '@/components/portal/fee-accounts-workspace';
+import { ReceiptsWorkspace } from '@/components/portal/receipts-workspace';
+import { PaymentsWorkspace } from '@/components/portal/payments-workspace';
+import { BalancesWorkspace } from '@/components/portal/balances-workspace';
+import { ReportsWorkspace } from '@/components/portal/reports-workspace';
+import { DocumentsWorkspace } from '@/components/portal/documents-workspace';
+import { FinanceAnnouncementsWorkspace } from '@/components/portal/finance-announcements-workspace';
+import { MailerWorkspace } from '@/components/portal/mailer-workspace';
+import { ResultsPublicationWorkspace } from '@/components/portal/results-publication-workspace';
+import { SecretariatOperationsWorkspace } from '@/components/portal/secretariat-operations-workspace';
 import { RequisitionWorkspace } from '@/components/portal/requisition-workspace';
 import { ArchiveWorkspace } from '@/components/portal/archive-workspace';
 import { SecretariatReports } from '@/components/portal/secretariat-reports';
@@ -131,6 +140,18 @@ export function PortalSection({
 
   if (role === 'secretariat' && section === 'Manage Students') {
     return <StudentManagementWorkspace />;
+  }
+
+  if (role === 'secretariat' && section === 'Results Publication') {
+    return <ResultsPublicationWorkspace />;
+  }
+
+  if (role === 'secretariat' && section === 'Operations') {
+    return <SecretariatOperationsWorkspace />;
+  }
+
+  if (section === 'Mailer') {
+    return <MailerWorkspace role={role} />;
   }
 
   if (section === 'My Profile') {
@@ -286,6 +307,14 @@ export function PortalSection({
     return <LecturerAnnouncements />;
   }
 
+  if (role === 'finance' && section === 'Announcements') {
+    return <FinanceAnnouncementsWorkspace />;
+  }
+
+  if (role === 'finance' && section === 'Events') {
+    notFound();
+  }
+
   if (section === 'Announcements') {
     return <CommunicationsWorkspace role={role} section="Announcements" />;
   }
@@ -408,20 +437,24 @@ export function PortalSection({
     return <FeeAccountsWorkspace />;
   }
 
-  if (role === 'finance' && (section === 'Receipts' || section === 'Payments')) {
-    return <FinanceReceiptsWorkspace section={section} />;
+  if (role === 'finance' && section === 'Receipts') {
+    return <ReceiptsWorkspace />;
+  }
+
+  if (role === 'finance' && section === 'Payments') {
+    return <PaymentsWorkspace />;
   }
 
   if (role === 'finance' && section === 'Balances') {
-    return <FinanceBalancesWorkspace />;
+    return <BalancesWorkspace />;
   }
 
   if (role === 'finance' && section === 'Documents') {
-    return <FinanceDocumentsWorkspace />;
+    return <DocumentsWorkspace />;
   }
 
   if (role === 'finance' && section === 'Reports') {
-    return <FinanceReportsWorkspace />;
+    return <ReportsWorkspace />;
   }
 
   if (role === 'secretariat' && section === 'Documents') {

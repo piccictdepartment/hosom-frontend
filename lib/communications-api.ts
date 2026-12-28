@@ -329,6 +329,20 @@ export async function markAllNotificationsRead() {
   return data;
 }
 
+export async function deleteNotification(id: string) {
+  const { data } = await apiRequest<{ deleted: boolean }>(`/api/notifications/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return data;
+}
+
+export async function clearAllNotifications() {
+  const { data } = await apiRequest<{ deleted: number }>('/api/notifications', {
+    method: 'DELETE',
+  });
+  return data;
+}
+
 export async function markNotificationsReadForPaths(paths: string[]) {
   const { data } = await apiRequest<{ updated: number }>('/api/notifications/read-for-paths', {
     method: 'POST',
