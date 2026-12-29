@@ -356,6 +356,8 @@ export async function getSecretariatDashboard() {
     applications: number;
     applicationsAwaitingReview: number;
     applicationsProcessed: number;
+    qualifiedCandidates: number;
+    nextEvent: { title: string; startsAt: string; location: string } | null;
     batchesAwaitingApproval: number;
     approvedBatches: number;
     finalizedBatches: number;

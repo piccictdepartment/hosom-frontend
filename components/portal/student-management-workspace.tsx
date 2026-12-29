@@ -1,5 +1,6 @@
 'use client';
 
+import { WorkDialog } from './work-dialog';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import {
@@ -227,6 +228,7 @@ export function StudentManagementWorkspace() {
       )}
 
       {showForm && token && !demoMode && (
+        <WorkDialog title={editing ? 'Edit student' : 'Add student'} busy={saving} error={error} onDismiss={() => setShowForm(false)}>
         <section className="connected-panel connected-form-panel">
           <div className="connected-panel-heading">
             <div>
@@ -255,14 +257,22 @@ export function StudentManagementWorkspace() {
             <label>Guardian phone<input maxLength={30} value={form.guardianPhone ?? ''} onChange={(event) => setText('guardianPhone', event.target.value)} /></label>
             <label className="connected-form-wide">Address<textarea rows={2} maxLength={255} value={form.address ?? ''} onChange={(event) => setText('address', event.target.value)} /></label>
             <div className="connected-form-actions connected-form-wide">
-              <button className="connected-secondary" type="button" onClick={() => setShowForm(false)}>Cancel</button>
+              <button className="connected-secondary" type="button" disabled={saving} onClick={() => setShowForm(false)}>Cancel</button>
               <button className="connected-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create student'}</button>
             </div>
           </form>
         </section>
+        </WorkDialog>
       )}
 
       {token && !demoMode && (
+        <>
+          <nav className="sw-shortcuts" aria-label="Student status">
+            {['', ...studentStatuses].map(status => <button key={status} aria-pressed={statusFilter === status}
+              onClick={() => {setPage(1); setStatusFilter(status);}}>
+              {status ? status.charAt(0) + status.slice(1).toLowerCase() : 'All students'}
+            </button>)}
+          </nav>
         <section className="mc-register">
           <div className="mc-register-heading">
             <div>
@@ -310,6 +320,7 @@ export function StudentManagementWorkspace() {
             </div>
           </div>
         </section>
+        </>
       )}
     </section>
   );

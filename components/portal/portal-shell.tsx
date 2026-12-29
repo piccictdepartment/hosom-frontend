@@ -1,7 +1,10 @@
 'use client';
 
+import './secretariat-records.css';
+import './secretariat-pages.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { LayoutGrid, FileText, GraduationCap, Users, CircleCheck, Trophy, FolderClosed, ChartColumn, ClipboardList, CalendarDays, Megaphone, Mail } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Brand } from '@/components/site/brand';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -19,6 +22,12 @@ import {
 import { NotificationCenter } from '@/components/portal/notification-center';
 
 type NavBadge = { href: string; count: number };
+
+const secretariatIcons: Record<string, typeof LayoutGrid> = {
+  Dashboard: LayoutGrid, Applications: FileText, Admissions: GraduationCap, 'Manage Students': Users,
+  Enrolment: CircleCheck, 'Results Publication': Trophy, Documents: FolderClosed, Reports: ChartColumn,
+  Requisition: ClipboardList, Events: CalendarDays, Announcements: Megaphone, Mailer: Mail,
+};
 
 export function PortalShell({ role, children }: { role: RoleSlug; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -184,7 +193,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
   const initial = displayName.slice(0, 1).toUpperCase();
 
   return (
-    <div className="portal">
+    <div data-records={role === "secretariat" ? "secretariat" : undefined} className={role === 'secretariat' && /\/(manage-students|enrolment|reports|documents|events|announcements|requisition)\/?$/.test(pathname) ? 'portal sw' : 'portal'}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <div className={`portal-sidebar ${open ? 'is-open' : ''}`}>
         <div className="side-brand">
@@ -203,6 +212,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
             <div className="nav-group" key={group.label}>
               <span className="nav-group-label">{group.label}</span>
               {group.items.map((item, index) => {
+                const NavIcon = role === "secretariat" ? secretariatIcons[item] : null;
                 const href = portalHref(role, item);
                 const badgeCount = Math.max(navCounts[item] ?? 0, badgeCountForNavHref(href, badges, role));
                 return (
@@ -215,7 +225,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
                     aria-label={badgeCount > 0 ? `${item}, ${badgeCount} unseen` : undefined}
                   >
                     <span className="nav-icon" aria-hidden="true">
-                      {index === 0 ? '◫' : ['◈', '▤', '◎', '▥', '◇'][index % 5]}
+                      {NavIcon ? <NavIcon size={19} /> : index === 0 ? '◫' : ['◈', '▤', '◎', '▥', '◇'][index % 5]}
                     </span>
                     <span className="nav-label">{item}</span>
                     {badgeCount > 0 && (

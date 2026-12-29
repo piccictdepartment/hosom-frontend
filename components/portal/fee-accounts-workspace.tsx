@@ -11,7 +11,6 @@ import {
   ChevronRight,
   Clock3,
   CreditCard,
-  FileCheck2,
   Download,
   Eye,
   FileCheck2,
@@ -752,24 +751,6 @@ export function FeeAccountsWorkspace() {
     setNotice('');
   }
 
-  function startIndividualFee(studentId: string) {
-    setEditingStructureId(null);
-    setStructureForm({
-      ...emptyStructureForm,
-      academicPeriodId:
-        academicPeriods.find((period) => period.isCurrent)?.id ??
-        academicPeriods[0]?.id ??
-        '',
-      scope: 'STUDENT',
-      studentId,
-    });
-    setShowStructureForm(true);
-    setShowGenerateForm(false);
-    setPaymentAccount(null);
-    setError('');
-    setNotice('');
-  }
-
   /** Opens the fee form already set to charge one student (from the student roster). */
   function startIndividualFee(studentId: string) {
     openCreateStructureForm();
@@ -825,10 +806,6 @@ export function FeeAccountsWorkspace() {
     setPaymentAccount(null);
     setError('');
     setNotice('');
-  }
-
-  function closeGenerateForm() {
-    setShowGenerateForm(false);
   }
 
   function closeStructureForm() {
@@ -1102,17 +1079,6 @@ export function FeeAccountsWorkspace() {
       return;
     }
 
-    setShowGenerateForm(true);
-    setShowStructureForm(false);
-    setPaymentAccount(null);
-    setError('');
-    setNotice('');
-    setGenerationResult(null);
-  }
-
-  /** Opens "Generate accounts" with this fee already chosen. */
-  function openGenerateFor(structureId: string) {
-    setSelectedStructureId(structureId);
     setShowGenerateForm(true);
     setShowStructureForm(false);
     setPaymentAccount(null);
@@ -1533,9 +1499,6 @@ export function FeeAccountsWorkspace() {
                       academicPeriodId: event.target.value,
                     }))
                   }
-                  placeholder="Enter fee amount"
-                  min="0.01"
-                  step="0.01"
                   required
                 >
                   <option value="">Select academic period</option>
@@ -1704,21 +1667,6 @@ export function FeeAccountsWorkspace() {
                   maxLength={500}
                 />
               </label>
-            </div>
-
-            <div className="flow-actions">
-              <button
-                type="submit"
-                className="flow-button"
-                disabled={savingStructure}
-              >
-                {savingStructure
-                  ? 'Saving…'
-                  : editingStructureId
-                    ? 'Save Changes'
-                    : 'Create Fee Structure'}
-              </button>
-
               <label className="flow-field">
                 Payment due date
                 <input
@@ -1732,6 +1680,7 @@ export function FeeAccountsWorkspace() {
                   }
                 />
               </label>
+            </div>
 
             <div className="flow-actions">
               <button
@@ -2570,18 +2519,16 @@ export function FeeAccountsWorkspace() {
           <div className="fee-account-table-wrap">
             <table className="fee-account-table fa-table">
               <thead>
-                <tr><th>Student</th><th>Programme</th><th>Fee accounts</th><th>Billed</th><th>Balance</th><th>Actions</th></tr>
+                <tr><th>#</th><th>Student</th><th>Programme</th><th>Total Fees</th><th>Paid</th><th>Balance</th><th>Status</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={6} className="fee-table-empty">Loading students…</td></tr>
-                ) : filteredStudents.length === 0 ? (
-                  <tr><td colSpan={6} className="fee-table-empty">{students.length === 0 ? 'No active enrolled students yet.' : 'No students match the search and programme.'}</td></tr>
-                ) : filteredStudents.map((student) => {
-                  const own = accounts.filter((account) => account.studentId === student.id);
-                  const billed = own.reduce((sum, account) => sum + Number(account.amountDue), 0);
-                  const balance = own.reduce((sum, account) => sum + Number(account.balance), 0);
-                  const overdue = own.some((account) => account.status === 'OVERDUE' && Number(account.balance) > 0);
+                  <tr><td colSpan={8} className="fee-table-empty">Loading student fee accounts…</td></tr>
+                ) : pageAccounts.length === 0 ? (
+                  <tr><td colSpan={8} className="fee-table-empty">{accounts.length === 0 ? 'No student fee accounts yet.' : 'No fee accounts match these filters.'}</td></tr>
+                ) : pageAccounts.map((account, index) => {
+                  const name = studentName(account.student);
+                  const isHistoryExpanded = expandedHistoryId === account.id;
                   return (
                     <Fragment key={account.id}>
                       <tr>

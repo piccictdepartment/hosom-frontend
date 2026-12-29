@@ -1,5 +1,6 @@
 'use client';
 
+import { RecordTable, RecordName } from './secretariat-records';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -126,10 +127,9 @@ export function NotificationsWorkspace({ role: _role }: { role: RoleSlug }) {
     }
   }
 
-  const filteredItems = useMemo(() => {
-    if (tab === 'ALL') return items;
-    return items.filter((item) => item.type === tab);
-  }, [items, tab]);
+  const [query,setQuery] = useState('');
+  const filteredItems = useMemo(() => items.filter(item =>
+    (tab==='ALL' || item.type===tab) && (item.title+' '+item.message).toLowerCase().includes(query.trim().toLowerCase())), [items,tab,query]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -234,6 +234,7 @@ export function NotificationsWorkspace({ role: _role }: { role: RoleSlug }) {
         </button>
       </div>
 
+      {_role==='secretariat' && <input type="search" className="sr-search" aria-label="Search notifications" placeholder="Search notifications..." value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}}/>}
       {loading ? (
         <section className="fee-account-panel">
           <p className="fee-table-empty">Loading notifications…</p>
@@ -248,6 +249,13 @@ export function NotificationsWorkspace({ role: _role }: { role: RoleSlug }) {
         </section>
       ) : (
         <>
+          {_role==='secretariat' ? <RecordTable label="Notifications" rows={paginated} size={pageSize} rowKey={r=>r.id}
+            columns={[
+              {title:'Notification',value:r=>r.title,render:r=><RecordName title={r.title} note={r.message}/>},
+              {title:'Category',value:r=>notificationMeta(r.type).label},
+              {title:'Received',value:r=>r.createdAt,render:r=>notificationDate(r.createdAt)},
+              {title:'Status',value:r=>r.readAt?'Read':'Unread',render:r=><span className="sr-pill">{r.readAt?'Read':'Unread'}</span>}
+            ]} action={r=><button className="sr-view" onClick={()=>void openDetails(r)}>View details</button>}/> : (
           <div className="notifications-cards-list">
             {paginated.map((item) => {
               const meta = notificationMeta(item.type);
@@ -290,6 +298,7 @@ export function NotificationsWorkspace({ role: _role }: { role: RoleSlug }) {
               );
             })}
           </div>
+          )}
 
           <div className="payments-pagination-footer" style={{ marginTop: 14, borderTop: 0 }}>
             <span>

@@ -1,10 +1,11 @@
 'use client';
 
+import { RecordTable, RecordName } from './secretariat-records';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Award,
   BookOpen,
-  CalendarDays,
+
   CheckCircle2,
   ClipboardCheck,
   Megaphone,
@@ -78,6 +79,7 @@ export function ResultsPublicationWorkspace() {
 
   const [periodFilter, setPeriodFilter] = useState('ALL');
   const [courseFilter, setCourseFilter] = useState('ALL');
+  const [resultPage,setResultPage] = useState(1);
   const [search, setSearch] = useState('');
 
   // Publish notice form
@@ -134,6 +136,8 @@ export function ResultsPublicationWorkspace() {
     });
   }, [courseFilter, enrollments, periodFilter, search]);
 
+  const resultPages = Math.max(1, Math.ceil(filteredEnrollments.length / 10));
+  const currentResult = Math.min(resultPage,resultPages);
   const metrics = useMemo(() => {
     const completed = enrollments.filter((e) => e.status === 'COMPLETED').length;
     const active = enrollments.filter((e) => e.status === 'ENROLLED').length;
@@ -303,7 +307,7 @@ export function ResultsPublicationWorkspace() {
                 aria-label="Filter by academic period"
                 className="announcements-filter-select"
                 value={periodFilter}
-                onChange={(e) => setPeriodFilter(e.target.value)}
+                onChange={(e) => {setResultPage(1); setPeriodFilter(e.target.value);}}
               >
                 <option value="ALL">All Periods</option>
                 {periods.map((p) => (
@@ -317,7 +321,7 @@ export function ResultsPublicationWorkspace() {
                 aria-label="Filter by course"
                 className="announcements-filter-select"
                 value={courseFilter}
-                onChange={(e) => setCourseFilter(e.target.value)}
+                onChange={(e) => {setResultPage(1); setCourseFilter(e.target.value);}}
               >
                 <option value="ALL">All Courses</option>
                 {courses.map((c) => (
@@ -333,7 +337,7 @@ export function ResultsPublicationWorkspace() {
                   type="search"
                   placeholder="Student or course…"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {setResultPage(1); setSearch(e.target.value);}}
                 />
               </div>
             </div>
@@ -361,7 +365,7 @@ export function ResultsPublicationWorkspace() {
                     <td colSpan={6} className="fee-table-empty">No enrolment records match these filters.</td>
                   </tr>
                 ) : (
-                  filteredEnrollments.slice(0, 20).map((row) => (
+                  filteredEnrollments.slice((currentResult-1)*10,currentResult*10).map((row) => (
                     <tr key={row.id}>
                       <td>
                         <strong style={{ display: 'block', color: '#142f4f' }}>
@@ -417,6 +421,9 @@ export function ResultsPublicationWorkspace() {
               </tbody>
             </table>
           </div>
+        {resultPages>1 && <div className="sr-pages"><span>{filteredEnrollments.length} records</span>
+          <button disabled={currentResult===1} onClick={()=>setResultPage(currentResult-1)}>Previous</button>
+          {currentResult} / {resultPages}<button disabled={currentResult===resultPages} onClick={()=>setResultPage(currentResult+1)}>Next</button></div>}
         </section>
 
         <aside className="receipts-sidebar-stack">
@@ -463,27 +470,8 @@ export function ResultsPublicationWorkspace() {
             {publishedNotices.length === 0 ? (
               <p className="fee-table-empty">No results notices published yet.</p>
             ) : (
-              <div style={{ display: 'grid', gap: '0.65rem' }}>
-                {publishedNotices.slice(0, 5).map((item) => (
-                  <div
-                    key={item.id}
-                    style={{
-                      padding: '0.75rem',
-                      borderRadius: '9px',
-                      border: '1px solid #e1e9f2',
-                      background: '#fbfdff',
-                    }}
-                  >
-                    <strong style={{ display: 'block', fontSize: '11.5px', color: '#142f4f' }}>
-                      {item.title}
-                    </strong>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '10px', color: '#637a96', marginTop: 4 }}>
-                      <CalendarDays size={11} aria-hidden="true" />
-                      {formatDate(item.publishedAt)}
-                    </span>
-                  </div>
-                ))}
-              </div>
+            <RecordTable label="Results notices" rows={publishedNotices} rowKey={r=>r.id} size={5}
+              columns={[{title:'Notice',value:r=>r.title,render:r=><RecordName title={r.title} note={formatDate(r.publishedAt)}/>}]} details={r=><p>{r.body}</p>}/>
             )}
           </section>
         </aside>

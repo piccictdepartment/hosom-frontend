@@ -1,6 +1,14 @@
 
 "use client";
+import { RecordTable, RecordName } from './secretariat-records';
+import { WorkDialog } from './work-dialog';
 
+import { useRef } from "react";
+import { GraduationCap, CircleCheck, FileText, CircleAlert, ClipboardCheck, ListFilter, Plus, X } from "lucide-react";
+import "./secretariat-admissions.css";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Download, Eye, List, Search, Users, Workflow, CalendarDays, RefreshCw } from 'lucide-react';
+import './secretariat-dashboard.css';
+import './secretariat-applications.css';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { RoleSlug } from "@/lib/demo-data";
@@ -394,6 +402,11 @@ export function AdmissionsWorkspace({ role, section }: Props) {
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [page, setPage] = useState(1);
+  const isInbox = section === "Applications" && role === "secretariat";
   const [search, setSearch] = useState("");
   const [programmeFilter, setProgrammeFilter] = useState("ALL");
   const [checkedApplicationIds, setCheckedApplicationIds] = useState<string[]>(
@@ -413,6 +426,12 @@ export function AdmissionsWorkspace({ role, section }: Props) {
   >([]);
   const [selectedEnrolIds, setSelectedEnrolIds] = useState<string[]>([]);
   const [enrolmentIntakeId, setEnrolmentIntakeId] = useState<string>("ALL");
+  const [readyOpen, setReadyOpen] = useState(false);
+  const [enrolIds, setEnrolIds] = useState<string[]>([]);
+  function reviewEnrolment(ids: string[]) {
+    setNotice(null);
+    setEnrolIds(ids);
+  }
   const [enrolmentView, setEnrolmentView] =
     useState<EnrolmentView>("READY");
   const [admissionIntakeFilter, setAdmissionIntakeFilter] =
@@ -422,6 +441,24 @@ export function AdmissionsWorkspace({ role, section }: Props) {
   const [selectedAdmissionSelectionIds, setSelectedAdmissionSelectionIds] =
     useState<string[]>([]);
   const [batchName, setBatchName] = useState("");
+  const isAdmissions = section === "Admissions" && role === "secretariat";
+  const batchDialog = useRef<HTMLDialogElement>(null);
+  const admitDialog = useRef<HTMLDialogElement>(null);
+  const [pendingRows, setPendingRows] = useState<AdmissionCandidateRow[]>([]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const categoryIcons = { ALL: Users, READY: CircleCheck, ADMITTED: FileText,
+    FORWARDED: ClipboardCheck, ENROLLED: CircleCheck, ATTENTION: CircleAlert };
+  function reviewAdmission(rows: AdmissionCandidateRow[]) {
+    if (!rows.length || busy) return;
+    setNotice(null);
+    setPendingRows(rows);
+    admitDialog.current?.showModal();
+  }
+  useEffect(() => {
+    if (isAdmissions && !loading && window.location.hash === "#selection-batches") {
+      document.getElementById("selection-batches")?.scrollIntoView();
+    }
+  }, [isAdmissions, loading]);
   const [approvalComments, setApprovalComments] = useState("");
 
   const isSecretariat = role === "secretariat";
@@ -435,7 +472,12 @@ export function AdmissionsWorkspace({ role, section }: Props) {
           limit: PAGE_LIMIT,
         });
 
-        setApplications(result.data.data);
+        const received = [...result.data.data];
+        for (let next = 2; next <= result.data.pagination.totalPages; next++) {
+          const more = await admissionsApi.listApplications({ page: next, limit: PAGE_LIMIT });
+          received.push(...more.data.data);
+        }
+        setApplications(received);
         setBatches([]);
       } else if (section === "Admissions") {
         const [applicationResult, batchResult] = await Promise.all([
@@ -483,16 +525,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
     void loadWorkspace();
   }, [loadWorkspace]);
 
-  const applicationsInQueue = useMemo(
-    () =>
-      section === "Applications"
-        ? applications.filter(
-            (application) =>
-              !MOVED_TO_ADMISSIONS_STATUSES.has(application.status),
-          )
-        : applications,
-    [applications, section],
-  );
+  const applicationsInQueue = applications;
 
   const programmeOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -513,6 +546,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
         const matchesSearch =
           !normalizedSearch ||
           [
+            applicantName(application),
             application.reference,
             application.firstName,
             application.middleName,
@@ -531,14 +565,44 @@ export function AdmissionsWorkspace({ role, section }: Props) {
           programmeFilter === "ALL" ||
           application.intakeProgram?.program?.id === programmeFilter;
 
-        return matchesSearch && matchesProgramme;
+        if (!matchesSearch || !matchesProgramme) return false;
+        if (!isInbox) return true;
+        const moved = MOVED_TO_ADMISSIONS_STATUSES.has(application.status);
+        const matchesStatus = statusFilter === "ALL" || application.status === statusFilter ||
+          (statusFilter === "QUEUE" && !moved) ||
+          (statusFilter === "PENDING" && getReviewStatusInfo(application).key === "AWAITING_REVIEW") ||
+          (statusFilter === "MOVED" && moved && application.status !== "VERIFIED");
+        const submitted = new Date(application.submittedAt).toLocaleDateString("sv-SE");
+        return matchesStatus && (!fromDate || submitted >= fromDate) && (!toDate || submitted <= toDate);
       })
       .sort((a, b) => {
         const timeA = new Date(a.submittedAt).getTime() || 0;
         const timeB = new Date(b.submittedAt).getTime() || 0;
         return timeB - timeA;
       });
-  }, [applicationsInQueue, search, programmeFilter]);
+  }, [applicationsInQueue, search, programmeFilter, statusFilter, fromDate, toDate, isInbox]);
+
+  const pages = Math.max(1, Math.ceil(filteredApplications.length / 5));
+  const current = Math.min(page, pages);
+  const offset = (current - 1) * 5;
+  const rows = filteredApplications.slice(offset, offset + 5);
+
+  function exportList() {
+    const records = [
+      ["Applicant", "Programme", "Application ID", "Submitted", "Review", "Status"],
+      ...filteredApplications.map(a => [candidateDisplayName(a), a.intakeProgram?.program?.name ?? "",
+        a.reference, a.submittedAt, getReviewStatusInfo(a).label, formatStatus(a.status)]),
+    ];
+    const csv = records.map(row => row.map(value => {
+      const safe = /^[\s]*[=+@-]/.test(value) ? "'" + value : value;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    }).join(",")).join("\r\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\uFEFF", csv], {type:"text/csv;charset=utf-8"}));
+    link.download = "hosom-applications.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
 
   const selectableVisibleApplications = useMemo(
     () =>
@@ -624,6 +688,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
       const matchesSearch =
         !normalizedSearch ||
         [
+          candidateDisplayName(application),
           application.reference,
           application.firstName,
           application.middleName,
@@ -683,6 +748,11 @@ export function AdmissionsWorkspace({ role, section }: Props) {
     [matchingAdmissionCandidates],
   );
 
+  const visibleReadyIds = filteredAdmissionCandidates
+    .filter(({application}) => getAdmissionCategory(application.status) === "READY")
+    .map(({selection}) => selection.id);
+  const selectedReady = readyAdmissionCandidates.filter(({selection}) =>
+    selectedAdmissionSelectionIds.includes(selection.id));
   const batchedApplicationIds = useMemo(() => {
     const ids = new Set<string>();
     for (const batch of batches) {
@@ -1036,6 +1106,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
         message: `Selection batch "${created.data.name}" has been created.`,
       });
 
+      batchDialog.current?.close();
       setBatchName("");
       setSelectedApplicationIds([]);
 
@@ -1156,12 +1227,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
   const handleAdmitCandidates = async (rows: AdmissionCandidateRow[]) => {
     if (rows.length === 0) return;
 
-    const confirmed = window.confirm(
-      `Admit ${rows.length} selected candidate${
-        rows.length === 1 ? "" : "s"
-      }? Student registration and student numbers are completed in Enrolment.`,
-    );
-    if (!confirmed) return;
+
 
     const grouped = new Map<string, string[]>();
     rows.forEach(({ batch, application }) => {
@@ -1197,6 +1263,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
       });
       if (admittedCount > 0) await loadWorkspace();
     } finally {
+      admitDialog.current?.close();
       setBusy("");
     }
   };
@@ -1251,6 +1318,8 @@ export function AdmissionsWorkspace({ role, section }: Props) {
     try {
       const result = await admissionsApi.enrolApplications(applicationIds);
 
+      setEnrolIds([]);
+      setReadyOpen(false);
       setSelectedEnrolIds((current) =>
         current.filter((id) => !applicationIds.includes(id)),
       );
@@ -1310,13 +1379,19 @@ export function AdmissionsWorkspace({ role, section }: Props) {
   }
 
   return (
-    <div className="aw-workspace">
-      <div className="aw-page-header">
-        <div>
+    <div className={section === "Enrolment" ? "aw-workspace sw-enrol" : isAdmissions ? "aw-workspace adm" : isInbox ? "aw-workspace sa" : "aw-workspace"}>
+      <div className={isAdmissions ? "sd adm-heading" : isInbox ? "sd sa-heading" : "aw-page-header"}>
+        {isAdmissions ? <header className="sd-hero">
+          <i><GraduationCap/></i>
+          <div><h1>Admissions</h1><p>Manage candidate admissions and track their progress.</p></div>
+        </header> : isInbox ? <header className="sd-hero">
+          <h1><span>Secretariat Workspace</span>Applications</h1>
+          <p>Review and manage candidate applications for admission.</p>
+        </header> : <div>
           <div className="aw-eyebrow">ADMISSIONS MANAGEMENT</div>
           <h1>{pageTitle}</h1>
-          <p>{pageDescription}</p>
-        </div>
+          <p>{section === "Enrolment" ? "Complete registration and manage student numbers by intake." : pageDescription}</p>
+        </div>}
 
         <button
           type="button"
@@ -1328,7 +1403,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
           }}
           disabled={loading || Boolean(busy)}
         >
-          ↻ Refresh
+          {(isInbox || isAdmissions) && <RefreshCw size={15}/>} Refresh
         </button>
       </div>
 
@@ -1356,64 +1431,39 @@ export function AdmissionsWorkspace({ role, section }: Props) {
         <>
           {section === "Applications" && (
             <>
-              <div className="aw-panel aw-section-intro">
-                <div className="aw-panel-header">
-                  <div>
-                    <div className="aw-eyebrow">SECRETARIAT / APPLICATIONS</div>
-                    <h2>Applications inbox</h2>
-                    <p>
-                      Review candidate details and supporting documents before
-                      moving qualified applications to Admissions.
-                    </p>
-                  </div>
-                  <Link
-                    href="/portal/secretariat/admissions"
-                    className="aw-button aw-button-secondary"
-                  >
-                    Admissions →
-                  </Link>
+              <div className="sd">
+                <div className="sd-cards">
+                  {([
+                    ["ALL","Applications Received","View All Applications",applicationSummaryCounts.received,List],
+                    ["VERIFIED","Qualified Candidates","View Qualified",applicationSummaryCounts.readyForSelection,Check],
+                    ["PENDING","Pending Review","View Pending",applicationSummaryCounts.awaitingReview,Users],
+                    ["MOVED","Selected for Admissions","View Selection",applicationSummaryCounts.selectedForAdmissions,Check],
+                  ] as const).map(([filter,label,action,count,Icon],i) =>
+                    <button type="button" className={"sd-card tone"+i} key={filter}
+                      aria-pressed={statusFilter === filter}
+                      onClick={() => {setPage(1); setSearch(""); setProgrammeFilter("ALL"); setFromDate(""); setToDate(""); setStatusFilter(filter);}}>
+                      <div><i><Icon/></i><div><strong>{count}</strong>{label}</div></div>
+                      <b>{action}<ArrowRight size={16}/></b>
+                    </button>)}
                 </div>
               </div>
-
-              <div className="aw-summary-row aw-summary-row-four">
-                <div className="aw-summary-card">
-                  <span>Applications received</span>
-                  <strong>{applicationSummaryCounts.received}</strong>
-                </div>
-                <div className="aw-summary-card">
-                  <span>Awaiting review</span>
-                  <strong>{applicationSummaryCounts.awaitingReview}</strong>
-                </div>
-                <div className="aw-summary-card">
-                  <span>Ready for selection</span>
-                  <strong>{applicationSummaryCounts.readyForSelection}</strong>
-                </div>
-                <div className="aw-summary-card">
-                  <span>Selected for Admissions</span>
-                  <strong>
-                    {applicationSummaryCounts.selectedForAdmissions}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="aw-panel">
-                <div className="aw-panel-header aw-received-header">
-                  <h2>Applications requiring review</h2>
-                  <span className="aw-showing-count">
-                    Showing {filteredApplications.length} of{" "}
-                    {applicationsInQueue.length}
-                  </span>
-                </div>
-
+              <div className="aw-panel sa-list">
+                <nav className="sa-tabs" aria-label="Applications navigation">
+                  <span aria-current="page"><List/>Applications List</span>
+                  <Link href="/portal/secretariat/admissions#selection-batches"><Users/>Selection Batches</Link>
+                  <Link href="/portal/secretariat/admissions"><Workflow/>Admission Workflow</Link>
+                  <button type="button" disabled={!filteredApplications.length} onClick={exportList}><Download/>Export</button>
+                </nav>
                 <div className="aw-filter-panel">
                   <div className="aw-filter-row aw-filter-row-simple">
                     <div className="aw-filter-field aw-filter-search">
                       <label htmlFor="aw-app-search">Search</label>
+                      <Search size={17} aria-hidden="true"/>
                       <input
                         id="aw-app-search"
                         value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                        placeholder="Candidate, reference, student ID, email or phone"
+                        onChange={(event) => {setPage(1); setSearch(event.target.value);}}
+                        placeholder="Search by name, application ID, or email..."
                       />
                     </div>
 
@@ -1423,7 +1473,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         id="aw-app-programme"
                         value={programmeFilter}
                         onChange={(event) =>
-                          setProgrammeFilter(event.target.value)
+                          {setPage(1); setProgrammeFilter(event.target.value);}
                         }
                       >
                         <option value="ALL">All programmes</option>
@@ -1434,6 +1484,23 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         ))}
                       </select>
                     </div>
+                    <select aria-label="Filter by status" value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(1);}}>
+                      <option value="ALL">All Statuses</option>
+                      <option value="QUEUE">Review inbox</option>
+                      <option value="PENDING">Pending Review</option>
+                      <option value="MOVED">Selected for Admissions</option>
+                      <option value="VERIFIED">Qualified</option>
+                      {Array.from(new Set(applications.map(a=>a.status))).filter(s=>s!=="VERIFIED").map(s=><option key={s} value={s}>{formatStatus(s)}</option>)}
+                    </select>
+                    <details className="sa-dates">
+                      <summary><CalendarDays size={17}/>{fromDate || toDate ? "Date range applied" : "Select Date Range"}</summary>
+                      <div>
+                        <label>From<input type="date" max={toDate} value={fromDate} onChange={e=>{setFromDate(e.target.value);setPage(1);}}/></label>
+                        <label>To<input type="date" min={fromDate} value={toDate} onChange={e=>{setToDate(e.target.value);setPage(1);}}/></label>
+                        <button type="button" onClick={()=>{setFromDate("");setToDate("");setPage(1);}}>Clear dates</button>
+                      </div>
+                    </details>
+                    <button type="button" className="sa-search" onClick={()=>{setPage(1);document.querySelector<HTMLDetailsElement>(".sa-dates")?.removeAttribute("open");document.querySelector(".sa-list table")?.scrollIntoView({block:"nearest"});}}><Search size={17}/> Search</button>
                   </div>
                 </div>
 
@@ -1448,7 +1515,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                   >
                     {allVisibleChecked
                       ? `Deselect all (${selectableVisibleApplications.length})`
-                      : `Select applications (${selectableVisibleApplications.length})`}
+                      : `Select all matching (${selectableVisibleApplications.length})`}
                   </button>
 
                   <button
@@ -1492,7 +1559,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                           <th className="aw-checkbox-col">
                             <input
                               type="checkbox"
-                              aria-label="Select all visible applications"
+                              aria-label="Select all matching applications"
                               checked={allVisibleChecked}
                               onChange={toggleAllCheckedApplications}
                               disabled={
@@ -1500,17 +1567,13 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                               }
                             />
                           </th>
-                          <th>CANDIDATE / REFERENCE</th>
-                          <th>PROGRAMME / INTAKE</th>
-                          <th>RECEIVED</th>
-                          <th>REVIEW</th>
-                          <th>STATUS</th>
-                          <th>ACTIONS</th>
+                          <th>Applicant</th><th>Programme</th><th>Application ID</th>
+                          <th>Submitted On</th><th>Status</th><th>Actions</th>
                         </tr>
                       </thead>
 
                       <tbody>
-                        {filteredApplications.map((application) => {
+                        {rows.map((application) => {
                           const isSelectable = !NON_SELECTABLE_STATUSES.has(
                             application.status,
                           );
@@ -1538,9 +1601,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                 <strong className="aw-cell-primary">
                                   {candidateDisplayName(application)}
                                 </strong>
-                                <small className="aw-cell-secondary">
-                                  {application.reference}
-                                </small>
+
                               </td>
 
                               <td>
@@ -1553,26 +1614,21 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                 </small>
                               </td>
 
+                              <td>{application.reference}</td>
                               <td className="aw-received-cell">
-                                {formatDate(application.submittedAt)}
-                              </td>
-
-                              <td>
-                                <span
-                                  className={`aw-status aw-status-${reviewInfo.tone}`}
-                                >
-                                  {reviewInfo.label}
-                                </span>
+                                {new Date(application.submittedAt).toLocaleString("en-US",{month:"short",day:"numeric",year:"numeric",hour:"2-digit",minute:"2-digit"})}
                               </td>
 
                               <td>
                                 <StatusLabel status={application.status} />
+                                {reviewInfo.label !== formatStatus(application.status) && <small className="aw-cell-secondary">{reviewInfo.label}</small>}
                               </td>
 
                               <td>
                                 <div className="aw-row-actions">
                                   <button
                                     type="button"
+                                    aria-label={"Review details for " + candidateDisplayName(application)}
                                     className="aw-link-action"
                                     onClick={() => {
                                       setSelectedApplication(application);
@@ -1580,7 +1636,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                       setReviewComments("");
                                     }}
                                   >
-                                    Review details
+                                    <Eye size={15}/> View
                                   </button>
 
                                   <button
@@ -1607,8 +1663,16 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         })}
                       </tbody>
                     </table>
+
                   </div>
                 )}
+                <div className="sa-pagination">
+                  <span aria-live="polite">Showing {rows.length ? offset+1 : 0}-{offset+rows.length} of {filteredApplications.length} applications</span>
+                  <button disabled={current===1} aria-label="Previous page" onClick={()=>setPage(current-1)}><ChevronLeft size={16}/></button>
+                  {Array.from({length:Math.min(3,pages)},(_,i)=>Math.max(1,Math.min(current-1,pages-2))+i).map(n=>
+                    <button key={n} aria-current={n===current?"page":undefined} onClick={()=>setPage(n)}>{n}</button>)}
+                  <button disabled={current===pages} aria-label="Next page" onClick={()=>setPage(current+1)}><ChevronRight size={16}/></button>
+                </div>
               </div>
 
               <div className="aw-bottom-nav">
@@ -1859,6 +1923,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         </div>
                       )}
 
+                    {!MOVED_TO_ADMISSIONS_STATUSES.has(selectedApplication.status) && <>
                     <div className="aw-form-field">
                       <label htmlFor="aw-review-decision">
                         Review decision
@@ -1896,6 +1961,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         placeholder="Enter review notes or explain what needs correction..."
                       />
                     </div>
+                    </>}
 
                     <div className="aw-modal-actions">
                       <button
@@ -1907,6 +1973,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         Cancel
                       </button>
 
+                      {!MOVED_TO_ADMISSIONS_STATUSES.has(selectedApplication.status) && (
                       <button
                         type="button"
                         className="aw-button aw-button-primary"
@@ -1915,6 +1982,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                       >
                         {busy === "review" ? "Saving..." : "Save review"}
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1924,85 +1992,54 @@ export function AdmissionsWorkspace({ role, section }: Props) {
 
           {section === "Admissions" && (
             <>
-              <div className="aw-panel aw-section-intro">
-                <div className="aw-panel-header">
-                  <div>
-                    <div className="aw-eyebrow">SECRETARIAT / ADMISSIONS</div>
-                    <h2>Selected candidates</h2>
-                    <p>
-                      Review approved selections, finalize admissions, and
-                      forward confirmed candidates to Enrolment.
-                    </p>
-                  </div>
-                  <Link
-                    href="/portal/secretariat/applications"
-                    className="aw-button aw-button-secondary"
-                  >
-                    Applications →
-                  </Link>
-                </div>
+              <div className="adm-cards">
+                {(["ALL","READY","ADMITTED","ENROLLED"] as const).map(key => {
+                  const Icon = categoryIcons[key];
+                  return <button key={key} data-tone={key} aria-pressed={admissionCategory===key}
+                    onClick={()=>setAdmissionCategory(key)}>
+                    <Icon/><span><strong>{admissionCategoryCounts[key]}</strong>
+                    {admissionCategories.find(c=>c.key===key)?.label}</span><ArrowRight/>
+                  </button>;
+                })}
               </div>
-
-              <ol
-                className="aw-workflow-steps"
-                aria-label="Admission approval process"
-              >
-                <li>
-                  <span>1</span>
-                  <div>
-                    <strong>Prepare selection</strong>
-                    <small>Secretariat selects qualified candidates</small>
-                  </div>
-                </li>
-                <li>
-                  <span>2</span>
-                  <div>
-                    <strong>Head of Programs review</strong>
-                    <small>Selection batch is approved or returned</small>
-                  </div>
-                </li>
-                <li className="is-current">
-                  <span>3</span>
-                  <div>
-                    <strong>Finalize admission</strong>
-                    <small>Admit approved candidates individually or in bulk</small>
-                  </div>
-                </li>
-                <li>
-                  <span>4</span>
-                  <div>
-                    <strong>Send to Enrolment</strong>
-                    <small>Complete registration and assign student numbers</small>
-                  </div>
-                </li>
-              </ol>
-
-              <div className="aw-panel">
-                <div className="aw-panel-header">
-                  <div>
-                    <h2>Approved candidates for final admission</h2>
-                    <p>
-                      Review candidates approved by the Head of Programs and
-                      admit them individually or in a filtered group.
-                    </p>
-                  </div>
-                  <span className="aw-showing-count">
-                    {filteredAdmissionCandidates.length} shown ·{" "}
-                    {matchingAdmissionCandidates.length} match active filters
-                  </span>
-                </div>
-
-                <div className="aw-filter-panel">
-                  <div className="aw-filter-row aw-filter-row-primary">
+                <nav
+                  className="aw-admission-categories"
+                  aria-label="Admission workflow categories"
+                >
+                  {admissionCategories.map((category) => (
+                    <button
+                      type="button"
+                      key={category.key}
+                      className={`aw-category-button ${
+                        admissionCategory === category.key ? "is-active" : ""
+                      }`}
+                      aria-pressed={admissionCategory === category.key}
+                      onClick={() => setAdmissionCategory(category.key)}
+                    >
+                      {(() => { const Icon = categoryIcons[category.key]; return <Icon size={17}/>; })()} {category.label}
+                      ({admissionCategoryCounts[category.key]})
+                    </button>
+                  ))}
+                </nav>
+              <div className="adm-tools">
+                <strong>{readyAdmissionCandidates.length} ready to admit</strong>
+                <button className="adm-create" disabled={Boolean(busy)} onClick={()=>{setNotice(null); batchDialog.current?.showModal();}}><Plus size={16}/>Create selection batch</button>
+                {(admissionCategory==="ALL" || admissionCategory==="READY") && <>
+                  <button disabled={!readyAdmissionCandidates.length || Boolean(busy)} onClick={()=>reviewAdmission(readyAdmissionCandidates)}><Check size={16}/>Admit all ({readyAdmissionCandidates.length})</button>
+                  <button className="adm-primary" disabled={!selectedReady.length || Boolean(busy)} onClick={()=>reviewAdmission(selectedReady)}><Users size={16}/>Admit selected {selectedReady.length || ""}</button>
+                </>}
                     <div className="aw-filter-field aw-filter-search">
                       <label htmlFor="aw-admission-search">Search</label>
-                      <input
+                      <Search size={16}/><input
                         id="aw-admission-search"
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
-                        placeholder="Candidate, reference, email or programme"
+                        placeholder="Search candidates..."
                       />
                     </div>
+                <button aria-expanded={filtersOpen} aria-controls="adm-filters" onClick={()=>setFiltersOpen(!filtersOpen)}><ListFilter size={16}/>Filter{programmeFilter!=="ALL" || admissionIntakeFilter!=="ALL" ? " (active)" : ""}</button>
+              </div>
+              <div id="adm-filters" hidden={!filtersOpen}>
                     <div className="aw-filter-field">
                       <label htmlFor="aw-admission-programme">Programme</label>
                       <select
@@ -2037,77 +2074,9 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         ))}
                       </select>
                     </div>
-                  </div>
-                </div>
-
-                <nav
-                  className="aw-admission-categories"
-                  aria-label="Admission workflow categories"
-                >
-                  {admissionCategories.map((category) => (
-                    <button
-                      type="button"
-                      key={category.key}
-                      className={`aw-category-button ${
-                        admissionCategory === category.key ? "is-active" : ""
-                      }`}
-                      aria-pressed={admissionCategory === category.key}
-                      onClick={() => setAdmissionCategory(category.key)}
-                    >
-                      <span>{category.label}</span>
-                      <strong>{admissionCategoryCounts[category.key]}</strong>
-                    </button>
-                  ))}
-                </nav>
-
-                {(admissionCategory === "ALL" ||
-                  admissionCategory === "READY") && (
-                  <div className="aw-bulk-bar">
-                    <span>
-                      {readyAdmissionCandidates.length} candidate(s) ready to
-                      admit
-                    </span>
-                    <div className="aw-row-actions">
-                      <button
-                        type="button"
-                        className="aw-button aw-button-secondary aw-button-small"
-                        onClick={() =>
-                          void handleAdmitCandidates(readyAdmissionCandidates)
-                        }
-                        disabled={
-                          readyAdmissionCandidates.length === 0 ||
-                          Boolean(busy)
-                        }
-                      >
-                        {busy === "admit-candidates"
-                          ? "Admitting..."
-                          : `Admit all (${readyAdmissionCandidates.length})`}
-                      </button>
-                      <button
-                        type="button"
-                        className="aw-button aw-button-primary aw-button-small"
-                        onClick={() =>
-                          void handleAdmitCandidates(
-                            readyAdmissionCandidates.filter(({ selection }) =>
-                              selectedAdmissionSelectionIds.includes(
-                                selection.id,
-                              ),
-                            ),
-                          )
-                        }
-                        disabled={
-                          !readyAdmissionCandidates.some(({ selection }) =>
-                            selectedAdmissionSelectionIds.includes(
-                              selection.id,
-                            ),
-                          ) || Boolean(busy)
-                        }
-                      >
-                        Admit selected
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <button onClick={()=>{setSearch("");setProgrammeFilter("ALL");setAdmissionIntakeFilter("ALL");}}>Reset filters</button>
+              </div>
+              <div className="aw-panel adm-list">
 
                 {admissionCandidates.length === 0 ? (
                   <EmptyState
@@ -2137,45 +2106,16 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                     <table className="aw-table">
                       <thead>
                         <tr>
-                          <th>
-                            <label
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "0.4rem",
-                                cursor: "pointer",
-                              }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={
-                                  verifiedApplications.length > 0 &&
-                                  verifiedApplications.every((application) =>
-                                    selectedApplicationIds.includes(
-                                      application.id,
-                                    ),
-                                  )
-                                }
-                                onChange={(event) => {
-                                  if (event.target.checked) {
-                                    setSelectedApplicationIds(
-                                      verifiedApplications.map(
-                                        (application) => application.id,
-                                      ),
-                                    );
-                                  } else {
-                                    setSelectedApplicationIds([]);
-                                  }
-                                }}
-                                aria-label="Select all verified applicants"
-                              />
-                              <span>Select all</span>
-                            </label>
-                          </th>
-                          <th>Reference</th>
-                          <th>Applicant</th>
-                          <th>Programme</th>
-                          <th>Intake</th>
+                          <th><input type="checkbox" aria-label="Select all visible ready candidates"
+                            disabled={!visibleReadyIds.length || Boolean(busy)}
+                            checked={visibleReadyIds.length>0 && visibleReadyIds.every(id=>selectedAdmissionSelectionIds.includes(id))}
+                            onChange={event=>{
+                              const checked = event.target.checked;
+                              setSelectedAdmissionSelectionIds(ids => checked
+                                ? Array.from(new Set([...ids,...visibleReadyIds]))
+                                : ids.filter(id=>!visibleReadyIds.includes(id)));
+                            }}/></th>
+                          <th>Applicant</th><th>Programme</th><th>Approval date</th><th>Status</th><th>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2250,6 +2190,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                         busy === `details-${application.id}`
                                       }
                                     >
+                                      <Eye size={14}/>
                                       {busy === `details-${application.id}`
                                         ? "Loading..."
                                         : "View details"}
@@ -2259,7 +2200,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                         type="button"
                                         className="aw-button aw-button-primary aw-button-small"
                                         onClick={() =>
-                                          void handleAdmitCandidates([
+                                          reviewAdmission([
                                             { batch, selection, application },
                                           ])
                                         }
@@ -2267,13 +2208,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                       >
                                         Admit
                                       </button>
-                                    ) : (
-                                      <span className="aw-muted-text">
-                                        {admissionCandidateStatusLabel(
-                                          application.status,
-                                        )}
-                                      </span>
-                                    )}
+                                    ) : null}
                                   </div>
                                 </td>
                               </tr>
@@ -2389,6 +2324,61 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                 </div>
               )}
 
+              <div className="adm-links">
+                <Link href="/portal/secretariat/applications">Applications</Link>
+                <a href="#selection-batches">Selection batches</a>
+                <a href="#approved-lists">Approved admission lists</a>
+                <Link href="/portal/secretariat/enrolment">Enrolment</Link>
+              </div>
+              <details className="adm-guide"><summary>Admission workflow</summary>
+              <ol
+                className="aw-workflow-steps"
+                aria-label="Admission approval process"
+              >
+                <li>
+                  <span>1</span>
+                  <div>
+                    <strong>Prepare selection</strong>
+                    <small>Secretariat selects qualified candidates</small>
+                  </div>
+                </li>
+                <li>
+                  <span>2</span>
+                  <div>
+                    <strong>Head of Programs review</strong>
+                    <small>Selection batch is approved or returned</small>
+                  </div>
+                </li>
+                <li className="is-current">
+                  <span>3</span>
+                  <div>
+                    <strong>Finalize admission</strong>
+                    <small>Admit approved candidates individually or in bulk</small>
+                  </div>
+                </li>
+                <li>
+                  <span>4</span>
+                  <div>
+                    <strong>Send to Enrolment</strong>
+                    <small>Complete registration and assign student numbers</small>
+                  </div>
+                </li>
+              </ol>
+              </details>
+              <dialog className="adm-dialog" ref={admitDialog} aria-labelledby="admit-title"
+                onCancel={event=>{if(busy) event.preventDefault();}}>
+                <header><h2 id="admit-title">Confirm admission ({pendingRows.length})</h2>
+                  <button aria-label="Close" disabled={Boolean(busy)} onClick={()=>admitDialog.current?.close()}><X/></button></header>
+                <p>Review the candidates below. Student registration and student numbers are completed in Enrolment.</p>
+                <ul>{pendingRows.map(({application,selection})=><li key={selection.id}>
+                  <strong>{candidateDisplayName(application)}</strong>
+                  <span>{application.reference} &middot; {application.intakeProgram?.program?.name}</span>
+                </li>)}</ul>
+                <footer><button disabled={Boolean(busy)} onClick={()=>admitDialog.current?.close()}>Cancel</button>
+                  <button className="adm-primary" disabled={Boolean(busy) || !pendingRows.length} onClick={()=>void handleAdmitCandidates(pendingRows)}>
+                    {busy ? "Admitting..." : "Confirm admission"}
+                  </button></footer>
+              </dialog>
               <div className="aw-summary-row">
                 <div className="aw-summary-card">
                   <span>Qualified candidates</span>
@@ -2413,10 +2403,15 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                 </div>
               </div>
 
-              <div className="aw-panel">
+              <dialog className="adm-dialog adm-batch" ref={batchDialog} aria-labelledby="batch-title"
+                onCancel={event=>{if(busy) event.preventDefault();}}>
+                <header><h2 id="batch-title">Create selection batch</h2>
+                  <button aria-label="Close" disabled={Boolean(busy)} onClick={()=>batchDialog.current?.close()}><X/></button></header>
+                {notice?.type==="error" && <p role="alert">{notice.message}</p>}
+                <fieldset disabled={Boolean(busy)}>
                 <div className="aw-panel-header">
                   <div>
-                    <h2>Create selection batch</h2>
+
                     <p>
                       Select qualified candidates belonging to the same intake.
                     </p>
@@ -2475,7 +2470,8 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                     <table className="aw-table">
                       <thead>
                         <tr>
-                          <th>Select</th>
+                          <th><label><input type="checkbox" checked={verifiedApplications.length>0 && verifiedApplications.every(app=>selectedApplicationIds.includes(app.id))}
+                            onChange={e=>setSelectedApplicationIds(e.target.checked ? verifiedApplications.map(app=>app.id) : [])}/> Select all</label></th>
                           <th>Reference</th>
                           <th>Applicant</th>
                           <th>Programme</th>
@@ -2521,9 +2517,11 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                     </table>
                   </div>
                 )}
-              </div>
+                </fieldset>
+                <footer><button disabled={Boolean(busy)} onClick={()=>batchDialog.current?.close()}>Cancel</button></footer>
+              </dialog>
 
-              <div className="aw-panel">
+              <div className="aw-panel" id="selection-batches">
                 <div className="aw-panel-header">
                   <div>
                     <h2>Selection batches</h2>
@@ -2568,26 +2566,10 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                           <StatusLabel status={batch.status} />
                         </div>
 
-                        <div className="aw-batch-content">
-                          {sortSelectionsByCandidateName(
-                            batch.selections || [],
-                          ).map((selection) => (
-                            <div
-                              className="aw-selection-row"
-                              key={selection.id}
-                            >
-                              <div>
-                                <strong>
-                                  {selection.application
-                                    ? candidateDisplayName(selection.application)
-                                    : "Applicant"}
-                                </strong>
-
-                                <small>
-                                  {selection.application?.reference || "—"}
-                                </small>
-                              </div>
-
+                        <RecordTable label="Batch candidates" searchable rows={sortSelectionsByCandidateName(batch.selections || [])} rowKey={s=>s.id}
+                          columns={[{title:"Applicant",value:s=>s.application ? candidateDisplayName(s.application)+" "+s.application.reference : "Applicant",
+   render:s=><RecordName title={s.application ? candidateDisplayName(s.application) : "Applicant"} note={s.application?.reference}/>},
+   {title:"Programme",value:s=>s.application?.intakeProgram?.program?.name || "Not specified"}]} action={selection=>(
                               <select
                                 value={selection.decision}
                                 onChange={(event) =>
@@ -2613,9 +2595,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                   </option>
                                   ))}
                               </select>
-                            </div>
-                          ))}
-                        </div>
+                          )}/>
 
                         <div className="aw-batch-footer">
                           <span>Created {formatDate(batch.createdAt)}</span>
@@ -2640,7 +2620,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                 )}
               </div>
 
-              <div className="aw-panel">
+              <div className="aw-panel" id="approved-lists">
                 <div className="aw-panel-header">
                   <div>
                     <h2>Approved admission lists</h2>
@@ -2714,31 +2694,10 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                               <StatusLabel status={batch.status} />
                             </div>
 
-                            <div className="aw-batch-content">
-                              {selected.map((selection) => (
-                                <div
-                                  className="aw-selection-row"
-                                  key={selection.id}
-                                >
-                                  <div>
-                                    <strong>
-                                      {selection.application
-                                        ? candidateDisplayName(selection.application)
-                                        : "Applicant"}
-                                    </strong>
-                                    <small>
-                                      {selection.application?.reference || "—"}
-                                    </small>
-                                  </div>
-                                  <StatusLabel
-                                    status={
-                                      selection.application?.status ||
-                                      "APPROVED"
-                                    }
-                                  />
-                                </div>
-                              ))}
-                            </div>
+                        <RecordTable label="Approved candidates" searchable rows={selected} rowKey={s=>s.id}
+                          columns={[{title:"Applicant",value:s=>s.application ? candidateDisplayName(s.application)+" "+s.application.reference : "Applicant",
+   render:s=><RecordName title={s.application ? candidateDisplayName(s.application) : "Applicant"} note={s.application?.reference}/>},
+   {title:"Programme",value:s=>s.application?.intakeProgram?.program?.name || "Not specified"},{title:"Status",value:s=>s.application?.status || "APPROVED",render:s=><StatusLabel status={s.application?.status || "APPROVED"}/>}]}/>
 
                             <div className="aw-batch-footer">
                               <span>
@@ -2917,25 +2876,8 @@ export function AdmissionsWorkspace({ role, section }: Props) {
 
           {section === "Enrolment" && (
             <>
-              <div className="aw-panel aw-section-intro">
-                <div className="aw-panel-header">
-                  <div>
-                    <div className="aw-eyebrow">SECRETARIAT / ENROLMENT</div>
-                    <h2>Enrolment register</h2>
-                    <p>
-                      Complete registration for officially admitted
-                      candidates and assign student numbers.
-                    </p>
-                  </div>
-                  <Link
-                    href="/portal/secretariat/admissions"
-                    className="aw-button aw-button-secondary"
-                  >
-                    Admissions →
-                  </Link>
-                </div>
-              </div>
 
+              <div className="sw-stage"><Link href="/portal/secretariat/admissions">Back to Admissions</Link><span>{admissionRegisterApplications.length} matching records</span></div>
               <nav
                 className="aw-enrolment-views"
                 aria-label="Enrolment stages"
@@ -2946,7 +2888,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                   aria-pressed={enrolmentView === "READY"}
                   onClick={() => {
                     setEnrolmentView("READY");
-                    setSelectedEnrolIds([]);
+                    setReadyOpen(true);
                   }}
                 >
                   <span>Ready for enrolment</span>
@@ -2967,6 +2909,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
               </nav>
 
               {enrolmentView === "READY" && (
+        <WorkDialog enabled={readyOpen} title="Ready for enrolment" wide busy={Boolean(busy)} onDismiss={()=>setReadyOpen(false)}>
                 <div className="aw-panel">
                   <div className="aw-panel-header">
                     <div>
@@ -3039,7 +2982,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         type="button"
                         className="aw-button aw-button-secondary aw-button-small"
                         onClick={() =>
-                          void handleEnrolApplications(
+                          reviewEnrolment(
                             enrollableRegisterApplications.map((app) => app.id),
                           )
                         }
@@ -3056,7 +2999,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                         type="button"
                         className="aw-button aw-button-primary aw-button-small"
                         onClick={() =>
-                          void handleEnrolApplications(selectedEnrollableIds)
+                          reviewEnrolment(selectedEnrollableIds)
                         }
                         disabled={
                           selectedEnrollableIds.length === 0 || busy !== ""
@@ -3144,7 +3087,7 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                                   type="button"
                                   className="aw-button aw-button-small aw-button-primary"
                                   onClick={() =>
-                                    void handleEnrolApplications([
+                                    reviewEnrolment([
                                       application.id,
                                     ])
                                   }
@@ -3162,8 +3105,25 @@ export function AdmissionsWorkspace({ role, section }: Props) {
                     </div>
                   )}
                 </div>
+        </WorkDialog>
               )}
 
+              {enrolIds.length > 0 && (
+                <WorkDialog title="Confirm enrolment" busy={Boolean(busy)} onDismiss={()=>setEnrolIds([])}
+                  error={notice?.type==="error" ? notice.message : undefined}>
+                  <p>Complete enrolment for {enrolIds.length} candidate{enrolIds.length===1 ? "" : "s"}? Student numbers will be assigned on confirmation.</p>
+                  <ul className="sw-confirm-list">
+                    {enrollableRegisterApplications.filter(app=>enrolIds.includes(app.id)).map(app=>
+                      <li key={app.id}><strong>{candidateDisplayName(app)}</strong><span>{app.reference} &middot; {intakeName(app)}</span></li>)}
+                  </ul>
+                  <footer>
+                    <button className="connected-secondary" disabled={Boolean(busy)} onClick={()=>setEnrolIds([])}>Cancel</button>
+                    <button className="connected-primary" disabled={Boolean(busy)} onClick={()=>void handleEnrolApplications(enrolIds)}>
+                      {busy ? "Enrolling..." : "Confirm enrolment"}
+                    </button>
+                  </footer>
+                </WorkDialog>
+              )}
               {enrolmentView === "ENROLLED" && (
                 <div className="aw-panel">
                   <div className="aw-panel-header">
