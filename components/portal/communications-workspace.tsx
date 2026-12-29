@@ -1,5 +1,7 @@
 'use client';
 
+import { RecordTable, RecordName } from './secretariat-records';
+import { WorkDialog } from './work-dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import {
@@ -186,6 +188,11 @@ export function CommunicationsWorkspace({
   const { user, token, demoMode } = useAuth();
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
   const [events, setEvents] = useState<EventRecord[]>([]);
+  const [recordSearch, setRecordSearch] = useState('');
+  const [recordFilter,setRecordFilter] = useState('');
+  const query = role === 'secretariat' ? recordSearch.trim().toLowerCase() : '';
+  const visibleEvents = events.filter(item => (!recordFilter || item.status === recordFilter) && [item.title,item.description,item.location,item.spoc,statusLabel[item.status]].join(' ').toLowerCase().includes(query));
+  const visibleAnnouncements = announcements.filter(item => (!recordFilter || item.category === recordFilter) && [item.title,item.body,item.category].join(' ').toLowerCase().includes(query));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -394,6 +401,105 @@ export function CommunicationsWorkspace({
     }
   }
 
+  const renderEvent = (item: EventRecord) => (
+                <article className="communication-card" key={item.id}>
+                  <div className="communication-card-heading">
+                    <div>
+                      <span className="communication-badge">{eventCategories.find((category) => category.value === item.category)?.label ?? item.category}</span>
+                      <span className={`communication-badge status-${item.status.toLowerCase()}`}>{statusLabel[item.status]}</span>
+                      <h3>{item.title}</h3>
+                    </div>
+                    <time>{formatDate(item.startsAt)}</time>
+                  </div>
+                  <p>{item.description}</p>
+                  <small>
+                    {item.location} · SPOC: {item.spoc} · {audienceLabel[item.audience]}
+                    {item.requiresPayment ? ` · MWK ${Number(item.amountPaid).toLocaleString()} / ${Number(item.amount).toLocaleString()} paid` : ''}
+                  </small>
+                  {item.approvalLogs.length > 0 && (
+                    <details className="communication-history">
+                      <summary>Review history ({item.approvalLogs.length})</summary>
+                      {item.approvalLogs.map((log) => (
+                        <p key={log.id}>{log.action.replaceAll('_', ' ')} · {personName(log.actor)} · {formatDate(log.createdAt)}{log.note ? ` — ${log.note}` : ''}</p>
+                      ))}
+                    </details>
+                  )}
+                  {item.payments.length > 0 && (
+                    <details className="communication-history">
+                      <summary>Finance receipts ({item.payments.length})</summary>
+                      {item.payments.map((payment) => (
+                        <p key={payment.id}>
+                          MWK {Number(payment.amount).toLocaleString()} · {payment.method.replaceAll('_', ' ')}
+                          {payment.reference ? ` · ${payment.reference}` : ''}
+                          {' · '}{payment.receiptOriginalName}
+                          {' · '}
+                          <button
+                            className="connected-quiet"
+                            type="button"
+                            disabled={busyReceipt === payment.id}
+                            onClick={() => void downloadReceipt(item, payment)}
+                          >
+                            {busyReceipt === payment.id ? 'Preparing…' : 'Download receipt'}
+                          </button>
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                  {canCreate && ['DRAFT', 'DIRECTOR_RETURNED', 'FINANCE_RETURNED'].includes(item.status) && (
+                    <div className="communication-actions">
+                      <button className="connected-primary" disabled={saving} onClick={() => void performAction(item.id, 'submit')}>Submit for review</button>
+                    </div>
+                  )}
+                  {isDirector && item.status === 'PENDING_DIRECTOR' && (
+                    <div className="communication-actions">
+                      <input aria-label="Review note" placeholder="Note required to return or reject" value={notes[item.id] ?? ''} onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })} />
+                      <button className="connected-primary" disabled={saving} onClick={() => void performAction(item.id, 'director-review', { action: 'APPROVE' })}>Approve</button>
+                      <button className="connected-secondary" disabled={saving || !notes[item.id]?.trim()} onClick={() => void performAction(item.id, 'director-review', { action: 'RETURN', note: notes[item.id] })}>Return</button>
+                      <button className="connected-danger" disabled={saving || !notes[item.id]?.trim()} onClick={() => void performAction(item.id, 'director-review', { action: 'REJECT', note: notes[item.id] })}>Reject</button>
+                    </div>
+                  )}
+                  {isFinance && item.status === 'PENDING_FINANCE' && (
+                    <div className="communication-actions">
+                      <input aria-label="Finance review note" placeholder="Note required to return" value={notes[item.id] ?? ''} onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })} />
+                      <button className="connected-primary" disabled={saving} onClick={() => void performAction(item.id, 'finance-review', { action: 'APPROVE_PAYMENT' })}>Approve payment</button>
+                      <button className="connected-secondary" disabled={saving || !notes[item.id]?.trim()} onClick={() => void performAction(item.id, 'finance-review', { action: 'RETURN', note: notes[item.id] })}>Return</button>
+                    </div>
+                  )}
+                  {isFinance && ['FINANCE_REVIEWED', 'PARTIALLY_PAID'].includes(item.status) && (
+                    <form className="communication-actions payment-form" onSubmit={submitPayment}>
+                      <input aria-label="Payment amount" type="number" min="0.01" step="0.01" placeholder="Amount (MWK)" required value={paymentEvent === item.id ? paymentAmount : ''} onChange={(e) => { setPaymentEvent(item.id); setPaymentAmount(e.target.value); }} />
+                      <select aria-label="Payment method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+                        {['BANK_TRANSFER', 'CASH', 'AIRTEL_MONEY', 'TNM_MPAMBA', 'OTHER'].map((method) => <option key={method} value={method}>{method.replaceAll('_', ' ')}</option>)}
+                      </select>
+                      <input aria-label="Payment reference" placeholder="Transfer reference" value={paymentEvent === item.id ? paymentReference : ''} onChange={(e) => { setPaymentEvent(item.id); setPaymentReference(e.target.value); }} />
+                      <input aria-label="Transfer receipt" type="file" accept=".pdf,.png,.jpg,.jpeg" required onChange={(e) => { setPaymentEvent(item.id); setReceipt(e.target.files?.[0] ?? null); }} />
+                      <button className="connected-primary" type="submit" disabled={saving || paymentEvent !== item.id || !receipt}>Record external payment</button>
+                    </form>
+                  )}
+                  {canCreate && item.status === 'SCHEDULED' && (
+                    <div className="communication-actions">
+                      <button className="connected-secondary" disabled={saving} onClick={() => void performAction(item.id, 'status', { status: 'COMPLETED' })}>Mark completed</button>
+                      <button className="connected-danger" disabled={saving} onClick={() => void performAction(item.id, 'status', { status: 'CANCELLED' })}>Cancel event</button>
+                    </div>
+                  )}
+                </article>
+  );
+  const renderAnnouncement = (announcement: AnnouncementRecord) => (
+                <article className="communication-card" key={announcement.id}>
+                  <div className="communication-card-heading">
+                    <div>
+                      <span className="communication-badge">{categories.find((item) => item.value === announcement.category)?.label}</span>
+                      <h3>{announcement.title}</h3>
+                    </div>
+                    <time>{formatDate(announcement.publishedAt)}</time>
+                  </div>
+                  <p>{announcement.body}</p>
+                  <small>
+                    To {audienceLabel[announcement.audience]} · {announcement._count.recipients} recipients
+                    {announcement.requisition ? ` · ${announcement.requisition.requestNumber}` : ''}
+                  </small>
+                </article>
+  );
   if (!token || demoMode) {
     return (
       <section className="connected-workspace">
@@ -422,7 +528,7 @@ export function CommunicationsWorkspace({
           </p>
         </div>
         {canCreate && (
-          <button className="connected-primary" type="button" onClick={() => setShowForm(true)}>
+          <button className="connected-primary" type="button" onClick={() => { setError(""); setShowForm(true); }}>
             {section === 'Announcements' ? 'New announcement' : 'Plan event'}
           </button>
         )}
@@ -431,6 +537,7 @@ export function CommunicationsWorkspace({
       {error && <div className="connected-error" role="alert">{error}</div>}
 
       {showForm && (
+        <WorkDialog enabled={role === 'secretariat'} title={section === 'Announcements' ? 'New announcement' : 'Plan event'} busy={saving} error={error} onDismiss={clearForm}>
         <form
           className="connected-panel communication-form"
           onSubmit={section === 'Announcements' ? saveAnnouncement : saveEvent}
@@ -521,20 +628,28 @@ export function CommunicationsWorkspace({
             </div>
           )}
           <div className="communication-form-actions">
-            <button type="button" className="connected-secondary" onClick={clearForm}>Cancel</button>
+            <button type="button" className="connected-secondary" disabled={saving} onClick={clearForm}>Cancel</button>
             <button type="submit" className="connected-primary" disabled={saving}>
               {saving ? 'Saving…' : section === 'Announcements' ? 'Publish now' : 'Save draft'}
             </button>
           </div>
         </form>
+        </WorkDialog>
       )}
 
       <div className="connected-panel">
         <div className="connected-panel-heading">
           <div>
             <h2>{section === 'Announcements' ? 'Published announcements' : 'Event register'}</h2>
-            <span>{section === 'Announcements' ? announcements.length : events.length} records</span>
+            <span>{section === 'Announcements' ? visibleAnnouncements.length : visibleEvents.length} records</span>
           </div>
+          {role === 'secretariat' && <input className="sw-search" type="search" aria-label={'Search ' + section}
+            placeholder={'Search ' + section.toLowerCase() + '...'} value={recordSearch} onChange={e=>setRecordSearch(e.target.value)}/>}
+          {role==='secretariat' && <select aria-label="Filter records" value={recordFilter} onChange={e=>setRecordFilter(e.target.value)}>
+            <option value="">{section==='Events'?'All statuses':'All categories'}</option>
+            {section==='Events' ? Object.entries(statusLabel).map(([key,label])=><option key={key} value={key}>{label}</option>) :
+              categories.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>}
           {section === 'Events' && (
             <label>
               Category
@@ -552,113 +667,28 @@ export function CommunicationsWorkspace({
         {loading ? (
           <p className="connected-empty">Loading live records…</p>
         ) : section === 'Announcements' ? (
-          announcements.length ? (
-            <div className="communication-list">
-              {announcements.map((announcement) => (
-                <article className="communication-card" key={announcement.id}>
-                  <div className="communication-card-heading">
-                    <div>
-                      <span className="communication-badge">{categories.find((item) => item.value === announcement.category)?.label}</span>
-                      <h3>{announcement.title}</h3>
-                    </div>
-                    <time>{formatDate(announcement.publishedAt)}</time>
-                  </div>
-                  <p>{announcement.body}</p>
-                  <small>
-                    To {audienceLabel[announcement.audience]} · {announcement._count.recipients} recipients
-                    {announcement.requisition ? ` · ${announcement.requisition.requestNumber}` : ''}
-                  </small>
-                </article>
-              ))}
-            </div>
-          ) : <p className="connected-empty">No announcements have been published yet.</p>
+          visibleAnnouncements.length ? (
+            role==='secretariat' ? <RecordTable key={recordSearch+recordFilter} label="Announcements" rows={visibleAnnouncements} rowKey={r=>r.id}
+              columns={[
+                {title:'Announcement',value:r=>r.title,render:r=><RecordName title={r.title} note={r.requisition?.requestNumber}/>},
+                {title:'Audience',value:r=>audienceLabel[r.audience],render:r=><RecordName title={audienceLabel[r.audience]} note={r._count.recipients+' recipients'}/>},
+                {title:'Published',value:r=>r.publishedAt,render:r=>formatDate(r.publishedAt)},
+                {title:'Category',value:r=>r.category,render:r=><span className="sr-pill">{categories.find(c=>c.value===r.category)?.label || r.category}</span>},
+              ]} details={renderAnnouncement}/> : (
+              <div className="communication-list">{visibleAnnouncements.map(renderAnnouncement)}</div>
+            )
+          ) : <p className="connected-empty">No announcements to display.</p>
         ) : (
-          events.length ? (
-            <div className="communication-list">
-              {events.map((item) => (
-                <article className="communication-card" key={item.id}>
-                  <div className="communication-card-heading">
-                    <div>
-                      <span className="communication-badge">{eventCategories.find((category) => category.value === item.category)?.label ?? item.category}</span>
-                      <span className={`communication-badge status-${item.status.toLowerCase()}`}>{statusLabel[item.status]}</span>
-                      <h3>{item.title}</h3>
-                    </div>
-                    <time>{formatDate(item.startsAt)}</time>
-                  </div>
-                  <p>{item.description}</p>
-                  <small>
-                    {item.location} · SPOC: {item.spoc} · {audienceLabel[item.audience]}
-                    {item.requiresPayment ? ` · MWK ${Number(item.amountPaid).toLocaleString()} / ${Number(item.amount).toLocaleString()} paid` : ''}
-                  </small>
-                  {item.approvalLogs.length > 0 && (
-                    <details className="communication-history">
-                      <summary>Review history ({item.approvalLogs.length})</summary>
-                      {item.approvalLogs.map((log) => (
-                        <p key={log.id}>{log.action.replaceAll('_', ' ')} · {personName(log.actor)} · {formatDate(log.createdAt)}{log.note ? ` — ${log.note}` : ''}</p>
-                      ))}
-                    </details>
-                  )}
-                  {item.payments.length > 0 && (
-                    <details className="communication-history">
-                      <summary>Finance receipts ({item.payments.length})</summary>
-                      {item.payments.map((payment) => (
-                        <p key={payment.id}>
-                          MWK {Number(payment.amount).toLocaleString()} · {payment.method.replaceAll('_', ' ')}
-                          {payment.reference ? ` · ${payment.reference}` : ''}
-                          {' · '}{payment.receiptOriginalName}
-                          {' · '}
-                          <button
-                            className="connected-quiet"
-                            type="button"
-                            disabled={busyReceipt === payment.id}
-                            onClick={() => void downloadReceipt(item, payment)}
-                          >
-                            {busyReceipt === payment.id ? 'Preparing…' : 'Download receipt'}
-                          </button>
-                        </p>
-                      ))}
-                    </details>
-                  )}
-                  {canCreate && ['DRAFT', 'DIRECTOR_RETURNED', 'FINANCE_RETURNED'].includes(item.status) && (
-                    <div className="communication-actions">
-                      <button className="connected-primary" disabled={saving} onClick={() => void performAction(item.id, 'submit')}>Submit for review</button>
-                    </div>
-                  )}
-                  {isDirector && item.status === 'PENDING_DIRECTOR' && (
-                    <div className="communication-actions">
-                      <input aria-label="Review note" placeholder="Note required to return or reject" value={notes[item.id] ?? ''} onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })} />
-                      <button className="connected-primary" disabled={saving} onClick={() => void performAction(item.id, 'director-review', { action: 'APPROVE' })}>Approve</button>
-                      <button className="connected-secondary" disabled={saving || !notes[item.id]?.trim()} onClick={() => void performAction(item.id, 'director-review', { action: 'RETURN', note: notes[item.id] })}>Return</button>
-                      <button className="connected-danger" disabled={saving || !notes[item.id]?.trim()} onClick={() => void performAction(item.id, 'director-review', { action: 'REJECT', note: notes[item.id] })}>Reject</button>
-                    </div>
-                  )}
-                  {isFinance && item.status === 'PENDING_FINANCE' && (
-                    <div className="communication-actions">
-                      <input aria-label="Finance review note" placeholder="Note required to return" value={notes[item.id] ?? ''} onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })} />
-                      <button className="connected-primary" disabled={saving} onClick={() => void performAction(item.id, 'finance-review', { action: 'APPROVE_PAYMENT' })}>Approve payment</button>
-                      <button className="connected-secondary" disabled={saving || !notes[item.id]?.trim()} onClick={() => void performAction(item.id, 'finance-review', { action: 'RETURN', note: notes[item.id] })}>Return</button>
-                    </div>
-                  )}
-                  {isFinance && ['FINANCE_REVIEWED', 'PARTIALLY_PAID'].includes(item.status) && (
-                    <form className="communication-actions payment-form" onSubmit={submitPayment}>
-                      <input aria-label="Payment amount" type="number" min="0.01" step="0.01" placeholder="Amount (MWK)" required value={paymentEvent === item.id ? paymentAmount : ''} onChange={(e) => { setPaymentEvent(item.id); setPaymentAmount(e.target.value); }} />
-                      <select aria-label="Payment method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-                        {['BANK_TRANSFER', 'CASH', 'AIRTEL_MONEY', 'TNM_MPAMBA', 'OTHER'].map((method) => <option key={method} value={method}>{method.replaceAll('_', ' ')}</option>)}
-                      </select>
-                      <input aria-label="Payment reference" placeholder="Transfer reference" value={paymentEvent === item.id ? paymentReference : ''} onChange={(e) => { setPaymentEvent(item.id); setPaymentReference(e.target.value); }} />
-                      <input aria-label="Transfer receipt" type="file" accept=".pdf,.png,.jpg,.jpeg" required onChange={(e) => { setPaymentEvent(item.id); setReceipt(e.target.files?.[0] ?? null); }} />
-                      <button className="connected-primary" type="submit" disabled={saving || paymentEvent !== item.id || !receipt}>Record external payment</button>
-                    </form>
-                  )}
-                  {canCreate && item.status === 'SCHEDULED' && (
-                    <div className="communication-actions">
-                      <button className="connected-secondary" disabled={saving} onClick={() => void performAction(item.id, 'status', { status: 'COMPLETED' })}>Mark completed</button>
-                      <button className="connected-danger" disabled={saving} onClick={() => void performAction(item.id, 'status', { status: 'CANCELLED' })}>Cancel event</button>
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
+          visibleEvents.length ? (
+            role==='secretariat' ? <RecordTable key={recordSearch+recordFilter+eventCategoryFilter} label="Events" rows={visibleEvents} rowKey={r=>r.id}
+              columns={[
+                {title:'Event',value:r=>r.title,render:r=><RecordName title={r.title} note={eventCategories.find(c=>c.value===r.category)?.label}/>},
+                {title:'Location',value:r=>r.location,render:r=><RecordName title={r.location} note={r.spoc}/>},
+                {title:'Starts',value:r=>r.startsAt,render:r=>formatDate(r.startsAt)},
+                {title:'Status',value:r=>statusLabel[r.status],render:r=><span className="sr-pill" data-status={r.status}>{statusLabel[r.status]}</span>},
+              ]} details={renderEvent}/> : (
+              <div className="communication-list">{visibleEvents.map(renderEvent)}</div>
+            )
           ) : <p className="connected-empty">No events are available for this workspace.</p>
         )}
       </div>

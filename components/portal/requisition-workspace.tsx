@@ -1,5 +1,6 @@
 'use client';
 
+import { WorkDialog } from './work-dialog';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
@@ -446,7 +447,7 @@ export function RequisitionWorkspace({ role }: Props) {
           <h1>Requisitions</h1>
           <p>Prepare requests, route them to the Director, then let Finance review and record completed payments.</p>
         </div>
-        {canCreate && <button className="connected-primary" onClick={() => { setEditing(null); setForm(initialForm); setShowForm(true); }}>New requisition</button>}
+        {canCreate && <button className="connected-primary" onClick={() => { setError(""); setEditing(null); setForm(initialForm); setShowForm(true); }}>New requisition</button>}
       </header>
 
       <div className="connected-workflow-note">
@@ -518,17 +519,18 @@ export function RequisitionWorkspace({ role }: Props) {
 
         <aside className="requisition-dashboard-panel requisition-quick-actions">
           <div className="requisition-dashboard-panel-heading"><h2><CircleDollarSign aria-hidden="true" /> Quick actions</h2></div>
-          {canCreate && <button type="button" className="connected-primary" onClick={() => { setEditing(null); setForm(initialForm); setShowForm(true); }}><FilePlus2 size={15} aria-hidden="true" /> New requisition</button>}
+          {canCreate && <button type="button" className="connected-primary" onClick={() => { setError(""); setEditing(null); setForm(initialForm); setShowForm(true); }}><FilePlus2 size={15} aria-hidden="true" /> New requisition</button>}
           <button type="button" className="connected-secondary" onClick={() => { setStatusFilter('PENDING_FINANCE'); setPage(1); }}><Clock3 size={15} aria-hidden="true" /> Review pending</button>
           <button type="button" className="connected-secondary" onClick={() => { setSearch(''); setStatusFilter(''); setPage(1); }}><ListFilter size={15} aria-hidden="true" /> View all requests</button>
         </aside>
       </section>
 
       {showForm && (
+        <WorkDialog enabled={role === 'secretariat'} title={editing ? 'Revise requisition' : 'New requisition'} busy={saving} error={error} onDismiss={closeForm}>
         <section className="connected-panel connected-form-panel">
           <div className="connected-panel-heading">
             <div><p className="eyebrow">{editing ? 'UPDATE REQUEST' : 'NEW REQUEST'}</p><h2>{editing ? 'Revise requisition' : 'Create requisition draft'}</h2></div>
-            <button type="button" className="connected-quiet" onClick={closeForm}>Close</button>
+            <button type="button" className="connected-quiet" disabled={saving} onClick={closeForm}>Close</button>
           </div>
           <form className="connected-form" onSubmit={saveDraft}>
             <label>Request title<input required maxLength={180} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
@@ -543,11 +545,12 @@ export function RequisitionWorkspace({ role }: Props) {
             </>}
             <label className="connected-form-wide">Supporting documents<input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.txt" onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /><small>Quotes, invoices and other supporting files. Maximum 10 files per request.</small></label>
             <div className="connected-form-actions connected-form-wide">
-              <button type="button" className="connected-quiet" onClick={closeForm}>Cancel</button>
+              <button type="button" className="connected-quiet" disabled={saving} onClick={closeForm}>Cancel</button>
               <button className="connected-primary" disabled={saving}>{saving ? 'Saving…' : 'Save draft'}</button>
             </div>
           </form>
         </section>
+        </WorkDialog>
       )}
 
       <section className="connected-panel">

@@ -1,5 +1,6 @@
 'use client';
 
+import { RecordTable, RecordName } from './secretariat-records';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Building2, Mail, Paperclip, Plus, Search, Send, Trash2, Users } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -389,6 +390,13 @@ export function MailerWorkspace({ role }: { role: RoleSlug }) {
             ) : filteredContacts.length === 0 ? (
               <p className="fee-table-empty">No saved contacts yet. Add one above.</p>
             ) : (
+              role==='secretariat' ? <RecordTable label="Contacts" rows={filteredContacts} rowKey={r=>r.id}
+                columns={[{title:'Contact',value:r=>r.name,render:r=><label className="sr-contact">
+                  <input type="checkbox" checked={selectedIds.includes(r.id)} onChange={e=>{
+                    const checked=e.target.checked;
+                    setSelectedIds(ids=>checked?[...ids,r.id]:ids.filter(id=>id!==r.id));
+                  }}/><RecordName title={r.name} note={r.email}/></label>}]}
+                action={r=><button className="receipts-icon-btn" aria-label={'Remove '+r.name} disabled={busy} onClick={()=>void handleDeleteContact(r)}><Trash2 size={15}/></button>}/> :
               filteredContacts.map((contact) => {
                 const checked = selectedIds.includes(contact.id);
                 return (

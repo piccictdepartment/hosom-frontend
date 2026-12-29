@@ -1,5 +1,6 @@
 'use client';
 
+import { RecordTable, RecordName } from './secretariat-records';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -206,24 +207,9 @@ export function SecretariatOperationsWorkspace() {
           ) : events.length === 0 ? (
             <p className="fee-table-empty">No institutional events scheduled.</p>
           ) : (
-            <div style={{ display: 'grid', gap: '0.65rem' }}>
-              {events.map((ev) => (
-                <div
-                  key={ev.id}
-                  style={{
-                    padding: '0.75rem',
-                    borderRadius: '9px',
-                    border: '1px solid #e1e9f2',
-                    background: '#fbfdff',
-                  }}
-                >
-                  <strong style={{ display: 'block', fontSize: '12px', color: '#142f4f' }}>{ev.title}</strong>
-                  <small style={{ display: 'block', fontSize: '10.5px', color: '#637a96', marginTop: 3 }}>
-                    {ev.location} · {new Date(ev.startsAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                  </small>
-                </div>
-              ))}
-            </div>
+            <RecordTable label="Upcoming events" rows={events} rowKey={r=>r.id}
+              columns={[{title:'Event',value:r=>r.title,render:r=><RecordName title={r.title} note={r.location}/>},
+              {title:'Date',value:r=>r.startsAt,render:r=>new Date(r.startsAt).toLocaleDateString('en-GB')}]}/>
           )}
 
           <div style={{ display: 'grid', gap: '0.5rem', marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #edf2f8' }}>
