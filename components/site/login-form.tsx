@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide-react';
 import { roles, portalHref } from '@/lib/demo-data';
@@ -25,6 +25,16 @@ export function LoginForm() {
   const [resetEmail, setResetEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
+
+  // The reset email links to /login#reset=<token>. Take the token out of the address bar at once.
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get('reset');
+    if (!token) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the hash is only readable in the browser
+    setResetToken(token);
+    setResetMode('reset');
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,8 +68,8 @@ export function LoginForm() {
         body: { email: resetEmail.trim() },
         token: null,
       });
-      setNotice(`${data.message} (In development mode, check the backend terminal for the reset token.)`);
-      setResetMode('reset');
+      setNotice(data.message);
+      setResetMode('none');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Could not request password reset.');
     } finally {
@@ -190,7 +200,7 @@ export function LoginForm() {
             />
           </div>
           <Button type="submit" className="login-button" disabled={submitting}>
-            {submitting ? 'Sending…' : 'Request reset token'}
+            {submitting ? 'Sending…' : 'Email me a reset link'}
           </Button>
           <button
             type="button"
@@ -207,21 +217,11 @@ export function LoginForm() {
       ) : (
         <form method="post" onSubmit={handleResetPassword} className="auth-form">
           <div className="login-field">
-            <Label htmlFor="reset-token">Reset token</Label>
-            <Input
-              id="reset-token"
-              type="text"
-              required
-              value={resetToken}
-              onChange={(event) => setResetToken(event.target.value)}
-              placeholder="Paste token from backend terminal"
-            />
-          </div>
-          <div className="login-field">
             <Label htmlFor="new-password">New password (min 8 characters)</Label>
             <Input
               id="new-password"
               type="password"
+              autoComplete="new-password"
               minLength={8}
               required
               value={newPassword}
