@@ -11,7 +11,15 @@ function getLanDevOrigins(): string[] {
     if (value) origins.add(value);
   }
 
-  for (const addresses of Object.values(networkInterfaces())) {
+  // Some build environments do not allow enumerating network interfaces.
+  let interfaces: ReturnType<typeof networkInterfaces> = {};
+  try {
+    interfaces = networkInterfaces();
+  } catch {
+    // Explicit HOSOM_LAN_HOSTS values above still work in restricted environments.
+  }
+
+  for (const addresses of Object.values(interfaces)) {
     for (const address of addresses ?? []) {
       const family = String(address.family);
       if ((family === 'IPv4' || family === '4') && !address.internal) {
