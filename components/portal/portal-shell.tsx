@@ -1,12 +1,16 @@
 'use client';
 
+import './secretariat-records.css';
+import './secretariat-pages.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { LayoutGrid, FileText, GraduationCap, Users, CircleCheck, Trophy, FolderClosed, ChartColumn, ClipboardList, CalendarDays, Megaphone, Mail } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Brand } from '@/components/site/brand';
 import { useAuth } from '@/components/providers/auth-provider';
-import { roleEnumToSlug } from '@/lib/api';
-import { getUnreadNavBadges, markNotificationsReadForPaths } from '@/lib/communications-api';
+import { listFeePayments, roleEnumToSlug } from '@/lib/api';
+import { getUnreadNavBadges, listNotifications, markNotificationsReadForPaths } from '@/lib/communications-api';
+import { listRequisitions } from '@/lib/requisitions-api';
 import { portalHref, roles, type RoleSlug } from '@/lib/demo-data';
 import {
   badgeCountForNavHref,
@@ -19,12 +23,19 @@ import { NotificationCenter } from '@/components/portal/notification-center';
 
 type NavBadge = { href: string; count: number };
 
+const secretariatIcons: Record<string, typeof LayoutGrid> = {
+  Dashboard: LayoutGrid, Applications: FileText, Admissions: GraduationCap, 'Manage Students': Users,
+  Enrolment: CircleCheck, 'Results Publication': Trophy, Documents: FolderClosed, Reports: ChartColumn,
+  Requisition: ClipboardList, Events: CalendarDays, Announcements: Megaphone, Mailer: Mail,
+};
+
 export function PortalShell({ role, children }: { role: RoleSlug; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [navCounts, setNavCounts] = useState<Record<string, number>>({});
   const [badges, setBadges] = useState<NavBadge[]>([]);
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading, demoMode, token, logout } = useAuth();
+  const { user, token, loading, demoMode, logout } = useAuth();
   const roleMeta = roles[role];
   const live = Boolean(token) && !demoMode;
   const clearingRef = useRef(false);
@@ -88,6 +99,61 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
       });
   }, [badges, live, navHrefs, pathname, role]);
 
+  const loadNavCounts = useCallback(async () => {
+    if (!token || !user || demoMode) return;
+
+    const allItems = new Set(roleMeta.groups.flatMap((group) => group.items));
+    const nextCounts: Record<string, number> = {};
+    const tasks: Promise<void>[] = [];
+
+    if (allItems.has('Notifications')) {
+      tasks.push(
+        listNotifications({ limit: 1 }).then((result) => {
+          nextCounts.Notifications = result.unreadCount;
+        }),
+      );
+    }
+
+    if (role === 'finance' && allItems.has('Requisition')) {
+      tasks.push(
+        listRequisitions({ status: 'PENDING_FINANCE', page: 1, limit: 1 }).then((result) => {
+          nextCounts.Requisition = result.total;
+        }),
+      );
+    }
+
+    if (role === 'director' && allItems.has('Requisitions')) {
+      tasks.push(
+        listRequisitions({ status: 'PENDING_DIRECTOR', page: 1, limit: 1 }).then((result) => {
+          nextCounts.Requisitions = result.total;
+        }),
+      );
+    }
+
+    if (role === 'finance' && allItems.has('Payments')) {
+      tasks.push(
+        listFeePayments({ status: 'PENDING' }).then((result) => {
+          nextCounts.Payments = result.length;
+        }),
+      );
+    }
+
+    if (!tasks.length) return;
+
+    await Promise.allSettled(tasks);
+    setNavCounts(nextCounts);
+  }, [demoMode, role, roleMeta.groups, token, user]);
+
+  useEffect(() => {
+    if (!token || !user || demoMode) return;
+    const initialTimer = window.setTimeout(() => void loadNavCounts(), 0);
+    const interval = window.setInterval(() => void loadNavCounts(), 60000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [demoMode, loadNavCounts, pathname, token, user]);
+
   useEffect(() => {
     if (loading) return;
     if (user) {
@@ -127,7 +193,7 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
   const initial = displayName.slice(0, 1).toUpperCase();
 
   return (
-    <div className="portal">
+    <div data-records={role === "secretariat" ? "secretariat" : undefined} className={role === 'secretariat' && /\/(manage-students|enrolment|reports|documents|events|announcements|requisition)\/?$/.test(pathname) ? 'portal sw' : 'portal'}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <div className={`portal-sidebar ${open ? 'is-open' : ''}`}>
         <div className="side-brand">
@@ -146,8 +212,9 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
             <div className="nav-group" key={group.label}>
               <span className="nav-group-label">{group.label}</span>
               {group.items.map((item, index) => {
+                const NavIcon = role === "secretariat" ? secretariatIcons[item] : null;
                 const href = portalHref(role, item);
-                const badgeCount = badgeCountForNavHref(href, badges, role);
+                const badgeCount = Math.max(navCounts[item] ?? 0, badgeCountForNavHref(href, badges, role));
                 return (
                   <Link
                     key={item}
@@ -158,11 +225,14 @@ export function PortalShell({ role, children }: { role: RoleSlug; children: Reac
                     aria-label={badgeCount > 0 ? `${item}, ${badgeCount} unseen` : undefined}
                   >
                     <span className="nav-icon" aria-hidden="true">
-                      {index === 0 ? '◫' : ['◈', '▤', '◎', '▥', '◇'][index % 5]}
+                      {NavIcon ? <NavIcon size={19} /> : index === 0 ? '◫' : ['◈', '▤', '◎', '▥', '◇'][index % 5]}
                     </span>
                     <span className="nav-label">{item}</span>
                     {badgeCount > 0 && (
-                      <span className="nav-badge" aria-hidden="true">
+                      <span
+                        className="nav-badge"
+                        aria-label={`${badgeCount} updates`}
+                      >
                         {badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     )}

@@ -5,6 +5,8 @@ import {
   listMyFeeAccounts,
   type StudentFeeAccountRecord,
 } from '@/lib/api';
+import { type PrintableReceiptInput } from '@/lib/receipt-print';
+import { ReceiptPreviewModal } from '@/components/portal/receipt-preview-modal';
 import { openResource } from '@/lib/learning-api';
 import { PayFeesDialog, payableOn } from './student-pay-fees';
 
@@ -103,6 +105,7 @@ export function StudentFinance() {
   const [tab, setTab] = useState<FeesTab>('statement');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [previewReceipt, setPreviewReceipt] = useState<PrintableReceiptInput | null>(null);
   const [payFor, setPayFor] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -431,7 +434,44 @@ export function StudentFinance() {
                             )}
                           </td>
                           <td className="sf-receipt">
-                            {payment.receipt?.receiptNumber || (payment.status === 'PENDING' ? 'After approval' : 'Not issued')}
+                            {payment.receipt?.receiptNumber || (payment.status === 'PENDING' ? 'After approval' : 'Not issued')}                            {payment.receipt ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewReceipt({
+                                    receiptNumber: payment.receipt!.receiptNumber,
+                                    subtitle: 'Official Fee Payment Receipt',
+                                    amountLabel: 'Amount Received',
+                                    amountValue: money(payment.amount),
+                                    status: payment.status,
+                                    outstandingBalance: money(account.balance),
+                                    rows: [
+                                      { label: 'Student', value: studentName },
+                                      { label: 'Student number', value: studentNumber },
+                                      { label: 'Fee structure', value: account.feeStructure.name },
+                                      { label: 'Academic period', value: account.feeStructure.academicPeriod.name },
+                                      { label: 'Payment date', value: date(payment.paidAt) },
+                                      { label: 'Payment method', value: paymentMethodLabels[payment.method] },
+                                      { label: 'Reference', value: payment.reference || 'Not provided' },
+                                    ],
+                                  })
+                                }
+                                style={{
+                                  padding: '4px 10px',
+                                  borderRadius: '999px',
+                                  border: '1px solid #bfdbfe',
+                                  background: '#eff6ff',
+                                  color: '#1d4ed8',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {payment.receipt.receiptNumber} · View
+                              </button>
+                            ) : (
+                              payment.status === 'PENDING' ? 'After approval' : 'Not issued'
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -451,6 +491,7 @@ export function StudentFinance() {
           missing. Have your student number and payment reference ready.
         </p>
       </aside>
+      <ReceiptPreviewModal receipt={previewReceipt} onClose={() => setPreviewReceipt(null)} />
     </div>
   );
 }

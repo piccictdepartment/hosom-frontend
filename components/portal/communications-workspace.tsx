@@ -277,6 +277,11 @@ export function CommunicationsWorkspace({
   const { user, token, demoMode } = useAuth();
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
   const [events, setEvents] = useState<EventRecord[]>([]);
+  const [recordSearch, setRecordSearch] = useState('');
+  const [recordFilter,setRecordFilter] = useState('');
+  const query = role === 'secretariat' ? recordSearch.trim().toLowerCase() : '';
+  const visibleEvents = events.filter(item => (!recordFilter || item.status === recordFilter) && [item.title,item.description,item.location,item.spoc,statusLabel[item.status]].join(' ').toLowerCase().includes(query));
+  const visibleAnnouncements = announcements.filter(item => (!recordFilter || item.category === recordFilter) && [item.title,item.body,item.category].join(' ').toLowerCase().includes(query));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -804,8 +809,15 @@ export function CommunicationsWorkspace({
         <div className="connected-panel-heading">
           <div>
             <h2>{section === 'Announcements' ? 'Published announcements' : 'Event register'}</h2>
-            <span>{section === 'Announcements' ? announcements.length : events.length} records</span>
+            <span>{section === 'Announcements' ? visibleAnnouncements.length : visibleEvents.length} records</span>
           </div>
+          {role === 'secretariat' && <input className="sw-search" type="search" aria-label={'Search ' + section}
+            placeholder={'Search ' + section.toLowerCase() + '...'} value={recordSearch} onChange={e=>setRecordSearch(e.target.value)}/>}
+          {role==='secretariat' && <select aria-label="Filter records" value={recordFilter} onChange={e=>setRecordFilter(e.target.value)}>
+            <option value="">{section==='Events'?'All statuses':'All categories'}</option>
+            {section==='Events' ? Object.entries(statusLabel).map(([key,label])=><option key={key} value={key}>{label}</option>) :
+              categories.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>}
           {section === 'Events' && (
             <label>
               Category

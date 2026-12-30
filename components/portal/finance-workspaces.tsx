@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { portalHref } from '@/lib/demo-data';
+import { downloadReceiptHtml, type PrintableReceiptInput } from '@/lib/receipt-print';
+import { ReceiptPreviewModal } from '@/components/portal/receipt-preview-modal';
 import {
   listFeeAccounts,
   listFeePayments,
@@ -322,7 +324,7 @@ export function FinanceDashboardWorkspace() {
   const chartHasData = trendMonths.some((month) => month.amount > 0);
   const chartMaximum = Math.max(...trendMonths.map((month) => month.amount), 1);
   const chartPoints = trendMonths.map((month, index) => {
-    const x = trendMonths.length === 1 ? 300 : 52 + index * (520 / (trendMonths.length - 1));
+    const x = trendMonths.length === 1 ? 323 : 66 + index * (514 / (trendMonths.length - 1));
     const y = 182 - (month.amount / chartMaximum) * 142;
     return { ...month, x, y };
   });
@@ -424,7 +426,7 @@ export function FinanceDashboardWorkspace() {
                         <defs><linearGradient id="finance-chart-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#2c75dc" stopOpacity=".22" /><stop offset="100%" stopColor="#2c75dc" stopOpacity="0" /></linearGradient></defs>
                         {[0, 1, 2, 3, 4].map((tick) => {
                           const y = 40 + tick * 35.5;
-                          return <g key={tick}><line x1="52" x2="572" y1={y} y2={y} /><text x="43" y={y + 4} textAnchor="end">{compactCurrency(chartMaximum * (1 - tick / 4))}</text></g>;
+                          return <g key={tick}><line x1="66" x2="580" y1={y} y2={y} /><text x="58" y={y + 4} textAnchor="end">{compactCurrency(chartMaximum * (1 - tick / 4))}</text></g>;
                         })}
                         {chartPoints.length > 1 && <path className="finance-trend-area" d={chartArea} />}
                         {chartPoints.length > 1 && <path className="finance-trend-line" d={chartLine} />}
@@ -652,32 +654,33 @@ export function FinanceBalancesWorkspace() {
   );
 }
 
-function receiptPrint(account: FeePaymentListRecord['studentFeeAccount'], payment: FeePaymentListRecord) {
+function buildFeeReceiptInput(
+  account: FeePaymentListRecord['studentFeeAccount'],
+  payment: FeePaymentListRecord,
+): PrintableReceiptInput | null {
   if (!payment.receipt) {
     window.alert('A receipt is not available for this payment.');
-    return;
+    return null;
   }
   const student = account.student.user;
-  const popup = window.open('', '_blank', 'width=800,height=700');
-  if (!popup) {
-    window.alert('Allow pop-ups to view and print this receipt.');
-    return;
-  }
-  popup.document.write(`<!doctype html>
-    <html><head><title>Receipt ${escapeHtml(payment.receipt.receiptNumber)}</title>
-    <style>body{font:15px Arial,sans-serif;color:#142d47;margin:40px}h1{font-size:24px}p{padding:10px 0;border-bottom:1px solid #dfe7ef}strong{display:inline-block;width:180px}@media print{button{display:none}}</style>
-    </head><body><h1>HOSOM Fee Receipt</h1>
-    <p><strong>Receipt number</strong>${escapeHtml(payment.receipt.receiptNumber)}</p>
-    <p><strong>Student</strong>${escapeHtml([student.firstName, student.middleName, student.surname].filter(Boolean).join(' '))}</p>
-    <p><strong>Student number</strong>${escapeHtml(account.student.studentNumber ?? 'Not assigned')}</p>
-    <p><strong>Fee category</strong>${escapeHtml(feeCategoryLabel(payment.receipt.category))}</p>
-    <p><strong>Fee structure</strong>${escapeHtml(account.feeStructure.name)}</p>
-    <p><strong>Amount</strong>${escapeHtml(currency(payment.amount))}</p>
-    <p><strong>Payment method</strong>${escapeHtml(payment.method.replaceAll('_', ' '))}</p>
-    <p><strong>Payment date</strong>${escapeHtml(displayDate(payment.paidAt))}</p>
-    <p><strong>Reference</strong>${escapeHtml(payment.reference ?? 'Not provided')}</p>
-    <button onclick="window.print()">Print / Save as PDF</button></body></html>`);
-  popup.document.close();
+  const studentFullName = [student.firstName, student.middleName, student.surname].filter(Boolean).join(' ');
+
+  return {
+    receiptNumber: payment.receipt.receiptNumber,
+    subtitle: 'Official Fee Payment Receipt',
+    amountLabel: 'Amount Received',
+    amountValue: currency(payment.amount),
+    status: payment.status,
+    rows: [
+      { label: 'Student', value: studentFullName },
+      { label: 'Student number', value: account.student.studentNumber ?? 'Not assigned' },
+      { label: 'Fee category', value: feeCategoryLabel(payment.receipt.category) },
+      { label: 'Fee structure', value: account.feeStructure.name },
+      { label: 'Payment method', value: payment.method.replaceAll('_', ' ') },
+      { label: 'Payment date', value: displayDate(payment.paidAt) },
+      { label: 'Reference', value: payment.reference ?? 'Not provided' },
+    ],
+  };
 }
 
 export function FinanceReceiptsWorkspace({ section }: { section: 'Receipts' | 'Payments' }) {
@@ -689,6 +692,7 @@ export function FinanceReceiptsWorkspace({ section }: { section: 'Receipts' | 'P
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloadingReceipt, setDownloadingReceipt] = useState('');
+  const [previewReceipt, setPreviewReceipt] = useState<PrintableReceiptInput | null>(null);
 
   const load = useCallback(async () => {
     setError('');
@@ -836,6 +840,44 @@ export function FinanceReceiptsWorkspace({ section }: { section: 'Receipts' | 'P
                   const student = account.student.user;
                   return (
                     <article className="communication-card" key={`fee-${payment.id}`}>
+                      {section === 'Receipts' && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '12px',
+                            paddingBottom: '10px',
+                            marginBottom: '10px',
+                            borderBottom: '3px solid #00a8e8',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src="/images/picc-receipt-logo.jpg"
+                            alt="PICC Logo"
+                            style={{ width: '56px', height: '56px', objectFit: 'contain', flexShrink: 0 }}
+                          />
+                          <div
+                            style={{
+                              textAlign: 'right',
+                              fontFamily: 'Georgia, "Times New Roman", serif',
+                              fontSize: '11px',
+                              lineHeight: 1.4,
+                              color: '#1d3247',
+                              marginLeft: 'auto',
+                            }}
+                          >
+                            <div>Camp of God Cathedral, Area 49 · Along Kaunda Road</div>
+                            <div>Next to Best Oil Filling Station · P.O. Box 31841, Lilongwe 3, Malawi</div>
+                            <div>
+                              Tel: +265 884 748 498 · Email:{' '}
+                              <span style={{ color: '#0b4fd6', textDecoration: 'underline' }}>info@piccworldwide.org</span> · www.piccworldwide.org
+                            </div>
+                          </div>
+                        </div>
+                      )}
                       <div className="communication-card-heading">
                         <div>
                           <span className="communication-badge">
@@ -850,8 +892,22 @@ export function FinanceReceiptsWorkspace({ section }: { section: 'Receipts' | 'P
                       {payment.reference && <small>Reference: {payment.reference}</small>}
                       {payment.receipt && (
                         <div className="communication-actions">
-                          <button className="connected-secondary" type="button" onClick={() => receiptPrint(account, payment)}>
+                          <button
+                            className="connected-secondary"
+                            type="button"
+                            onClick={() => setPreviewReceipt(buildFeeReceiptInput(account, payment))}
+                          >
                             View / Print Receipt
+                          </button>
+                          <button
+                            className="connected-secondary"
+                            type="button"
+                            onClick={() => {
+                              const input = buildFeeReceiptInput(account, payment);
+                              if (input) downloadReceiptHtml(input);
+                            }}
+                          >
+                            Download Receipt
                           </button>
                         </div>
                       )}
@@ -865,6 +921,7 @@ export function FinanceReceiptsWorkspace({ section }: { section: 'Receipts' | 'P
           </section>
         </>
       )}
+      <ReceiptPreviewModal receipt={previewReceipt} onClose={() => setPreviewReceipt(null)} />
     </main>
   );
 }

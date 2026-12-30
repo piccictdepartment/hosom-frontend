@@ -174,7 +174,7 @@ export function LiveStudentQuizzes() {
               </li>
               <li>
                 <span>⏱</span>
-                {about.durationMinutes ? ` ${about.durationMinutes} minutes once you start. The paper submits itself when time runs out.` : ' Stay until this paper closes. It submits itself when the finish time arrives.'}
+                {about.durationMinutes ? ` ${about.durationMinutes} minutes once you start. You may submit early after answering every question; otherwise the paper submits itself when time runs out.` : ' You may submit early after answering every question; otherwise the paper submits itself when the finish time arrives.'}
               </li>
               <li>
                 <span>🔁</span>
@@ -182,7 +182,7 @@ export function LiveStudentQuizzes() {
               </li>
               {locked(about) && (
                 <li>
-                  <span>📷</span> Camera required. Stay in fullscreen until the finish time. No shortcuts. Answer only the questions on this paper.
+                  <span>📷</span> Camera required. Stay in fullscreen until you submit or time runs out. No shortcuts. Answer only the questions on this paper.
                 </li>
               )}
               <li>
@@ -704,7 +704,7 @@ export function LiveAttemptReview({ attemptId }: { attemptId: string }) {
             </Link>
           }
         >
-          This sitting stays open until the finish time. Your review appears here after the paper submits itself.
+          Answer every question to submit and leave early, or remain here until the paper submits itself at time-up. Your review appears once the submission is complete.
         </EmptyState>
       </div>
     );

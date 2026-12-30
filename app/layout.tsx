@@ -32,8 +32,8 @@ export const metadata: Metadata = { title: { default: 'HOSOM | Hope School of Mi
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${playfair.variable}`}>
-      <body>
+    <html data-scroll-behavior="smooth" lang="en" className={`${dmSans.variable} ${playfair.variable}`}>
+      <body suppressHydrationWarning>
         <AuthProvider>
           <WorkflowProvider>{children}</WorkflowProvider>
         </AuthProvider>

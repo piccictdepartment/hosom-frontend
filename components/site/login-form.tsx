@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { roles, portalHref, type RoleSlug } from '@/lib/demo-data';
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide-react';
+import { roles, portalHref } from '@/lib/demo-data';
 import { ApiClientError, apiRequest, roleEnumToSlug } from '@/lib/api';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Button } from '@/components/ui/button';
@@ -10,15 +11,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import './login-form.css';
 
-const seededTestAccounts = [
-  { label: 'Secretariat (Mary Tembo)', email: 'secretariat@hosom.edu' },
-  { label: 'Head of Programs (Ruth Mbewe)', email: 'headofprograms@hosom.edu' },
-  { label: 'System Admin (Alex Mercer)', email: 'sysadmin@hosom.edu' },
-];
-
 export function LoginForm() {
   const router = useRouter();
-  const { login, enableDemoMode } = useAuth();
+  const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -94,11 +89,6 @@ export function LoginForm() {
     }
   }
 
-  function enterDemoWorkspace(selectedRole: RoleSlug) {
-    enableDemoMode();
-    router.push(portalHref(selectedRole));
-  }
-
   return (
     <div className="login-form-container">
       {error && (
@@ -120,6 +110,7 @@ export function LoginForm() {
         <form method="post" onSubmit={handleSubmit} className="auth-form">
           <div className="login-field">
             <Label htmlFor="login-email">
+              <Mail size={14} className="login-label-icon" aria-hidden="true" />
               Email address <span className="required-star">*</span>
             </Label>
             <Input
@@ -137,6 +128,7 @@ export function LoginForm() {
           <div className="login-field">
             <div className="field-label-row">
               <Label htmlFor="login-password">
+                <KeyRound size={14} className="login-label-icon" aria-hidden="true" />
                 Password <span className="required-star">*</span>
               </Label>
               <button
@@ -167,44 +159,22 @@ export function LoginForm() {
               <button
                 type="button"
                 className="toggle-password-btn"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword((prev) => !prev)}
               >
-                {showPassword ? 'Hide' : 'Show'}
+                {showPassword ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
               </button>
             </div>
           </div>
 
-          <div className="login-field">
-            <label htmlFor="seeded-account-select">Quick-fill seeded account (local testing)</label>
-            <div className="select-wrap">
-              <select
-                id="seeded-account-select"
-                defaultValue=""
-                onChange={(event) => {
-                  const chosen = event.target.value;
-                  if (!chosen) return;
-                  setEmail(chosen);
-                  setPassword('Password123!');
-                  setError(null);
-                }}
-              >
-                <option value="">Choose a seeded test account…</option>
-                {seededTestAccounts.map((acc) => (
-                  <option key={acc.email} value={acc.email}>
-                    {acc.label} — {acc.email}
-                  </option>
-                ))}
-              </select>
-              <span className="select-arrow" aria-hidden="true">▾</span>
-            </div>
-            <small className="field-hint">
-              Password for all seeded accounts: <code>Password123!</code>
-            </small>
-          </div>
-
-          <Button type="submit" className="login-button" disabled={submitting}>
-            {submitting ? 'Signing in…' : 'Sign in to workspace'} <span aria-hidden="true">→</span>
+          <Button type="submit" className="login-button login-button-pill" disabled={submitting}>
+            {submitting ? 'Signing in…' : 'Sign In'} <ArrowRight size={15} aria-hidden="true" />
           </Button>
+
+          <p className="login-trust-note">
+            <Lock size={12} aria-hidden="true" />
+            <span>Your data is safe and secure with HOSOM</span>
+          </p>
         </form>
       ) : resetMode === 'forgot' ? (
         <form method="post" onSubmit={handleForgotPassword} className="auth-form">
@@ -274,29 +244,6 @@ export function LoginForm() {
           </button>
         </form>
       )}
-
-      <div className="role-preview-section">
-        <div className="section-divider">
-          <span>Or preview UI in demo mode (no backend auth)</span>
-        </div>
-        <div className="role-preview-grid">
-          {(Object.keys(roles) as RoleSlug[]).map((key) => (
-            <Button
-              type="button"
-              key={key}
-              variant="outline"
-              onClick={() => enterDemoWorkspace(key)}
-              className="role-preview-item h-auto justify-between px-3 py-3 text-left"
-            >
-              <div>
-                <b>{roles[key].label}</b>
-                <small>{roles[key].subtitle}</small>
-              </div>
-              <span className="preview-arrow" aria-hidden="true">→</span>
-            </Button>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

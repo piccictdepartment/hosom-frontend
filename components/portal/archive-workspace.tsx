@@ -1,5 +1,7 @@
 'use client';
 
+import { WorkDialog } from './work-dialog';
+import { RecordTable, RecordName } from './secretariat-records';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import {
@@ -91,13 +93,20 @@ export function ArchiveWorkspace() {
       <header className="connected-heading">
         <div>
           <p className="eyebrow">SECRETARIAT · LIVE RECORDS</p>
-          <h1>Document archive</h1>
+          <h1>Documents</h1>
           <p>Find application files, student history, institutional records, requisitions and payment receipts.</p>
         </div>
       </header>
       {demoMode || !token ? (
         <div className="connected-notice">Sign in with a connected HOSOM account to browse live records. No sample documents are shown.</div>
       ) : (
+        <>
+        <nav className="sw-shortcuts" aria-label="Document categories">
+          {categories.map(item => <button key={item.value} aria-pressed={category===item.value}
+            onClick={()=>{if(category!==item.value){setLoading(true);setPage(1);setSelected(null);setCategory(item.value);}}}>
+            {item.label}
+          </button>)}
+        </nav>
         <section className="connected-panel">
           <div className="connected-panel-heading">
             <div><p className="eyebrow">ARCHIVE REGISTER</p><h2>Stored documents</h2><span>{total} document{total === 1 ? '' : 's'}</span></div>
@@ -110,19 +119,17 @@ export function ArchiveWorkspace() {
           {loading ? <div className="connected-empty">Loading archived records…</div> : items.length === 0 ? (
             <div className="connected-empty">No documents are available in this category yet.</div>
           ) : (
-            <div className="archive-list">
-              {items.map((item) => (
-                <button className={`archive-row${selected?.id === item.id && selected.source === item.source ? ' is-selected' : ''}`} key={`${item.source}-${item.id}`} onClick={() => setSelected(item)}>
-                  <span className="archive-file-mark" aria-hidden="true">DOC</span>
-                  <span className="archive-row-main"><strong>{item.originalName}</strong><small>{item.title} · {item.category.replaceAll('_', ' ')}</small></span>
-                  <span className="archive-row-context">{item.intake || item.reference || item.status || 'Institutional'}</span>
-                  <time>{new Date(item.uploadedAt).toLocaleDateString()}</time>
-                </button>
-              ))}
-            </div>
+            <RecordTable label="Documents" rows={items} rowKey={item=>item.source+item.id} size={50}
+              columns={[
+                {title:'Document',value:r=>r.originalName,render:r=><RecordName title={r.originalName} note={r.title}/>},
+                {title:'Owner',value:r=>r.person || r.reference || 'Institutional',render:r=><RecordName title={r.person || 'Institutional'} note={r.reference || r.intake}/>},
+                {title:'Uploaded',value:r=>r.uploadedAt,render:r=>new Date(r.uploadedAt).toLocaleDateString('en-GB')},
+                {title:'Category',value:r=>r.category,render:r=><span className="sr-pill">{r.category.replaceAll('_',' ')}</span>},
+              ]} action={item=><button className="sr-view" onClick={()=>setSelected(item)}>View details</button>}/>
           )}
           {totalPages > 1 && <div className="connected-pagination"><span>Page {page} of {totalPages}</span><button className="connected-secondary" disabled={page <= 1 || loading} onClick={() => { setLoading(true); setPage((current) => current - 1); }}>Previous</button><button className="connected-secondary" disabled={page >= totalPages || loading} onClick={() => { setLoading(true); setPage((current) => current + 1); }}>Next</button></div>}
           {selected && (
+            <WorkDialog title="Document details" busy={reviewing || downloading} error={error} onDismiss={()=>setSelected(null)}>
             <aside className="archive-detail" aria-live="polite">
               <div>
                 <p className="eyebrow">DOCUMENT REVIEW</p>
@@ -147,8 +154,10 @@ export function ArchiveWorkspace() {
                 </div>
               </div>
             </aside>
+            </WorkDialog>
           )}
         </section>
+        </>
       )}
     </main>
   );

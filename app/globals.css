@@ -982,6 +982,23 @@ h1, h2, h3, p {
   background: #fb7185;
 }
 
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
 .side-bottom {
   margin-top: auto;
   padding: 20px 23px;
@@ -1004,6 +1021,7 @@ h1, h2, h3, p {
 
 .portal-area {
   min-width: 0;
+  width: 100%;
 }
 
 .portal-topbar {
@@ -1578,7 +1596,7 @@ td {
   }
 
   .hero h1 {
-    font-size: 48px;
+    font-size: clamp(32px, 9vw, 44px);
   }
 
   .hero-stats {
@@ -1659,7 +1677,9 @@ td {
     left: 0;
     top: 0;
     bottom: 0;
+    height: 100dvh;
     width: min(300px, 85vw);
+    box-shadow: 12px 0 32px rgb(6 26 56 / 35%);
     transform: translateX(-100%);
     transition: transform .2s;
   }
@@ -1678,12 +1698,18 @@ td {
   }
 
   .close-menu {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
     margin-left: auto;
     border: 0;
-    background: none;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 12%);
     color: #fff;
-    font-size: 26px;
+    font-size: 24px;
+    line-height: 1;
   }
 
   .side-brand {
@@ -1692,25 +1718,47 @@ td {
   }
 
   .portal-topbar {
-    padding: 0 18px;
-    height: 65px;
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    padding: 0 14px;
+    height: 60px;
+    gap: 10px;
+    background: rgb(255 255 255 / 96%);
+    backdrop-filter: blur(8px);
   }
 
   .mobile-menu {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
     border: 0;
-    background: none;
+    border-radius: 8px;
+    background: #f2f6fc;
     color: var(--navy);
-    font-size: 20px;
-    margin-right: 10px;
+    font-size: 18px;
+    margin-right: 4px;
   }
 
   .breadcrumb {
+    min-width: 0;
     margin-right: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+
+  .topbar-right {
+    flex: 0 0 auto;
+    gap: 10px;
   }
 
   .portal-content {
-    padding: 25px 17px 55px;
+    padding: 20px 14px 48px;
   }
 
   .metric-grid {
@@ -1739,11 +1787,11 @@ td {
   }
 
   .site-section h2 {
-    font-size: 40px;
+    font-size: clamp(28px, 7.5vw, 38px);
   }
 
   .admissions-band h2 {
-    font-size: 44px;
+    font-size: clamp(30px, 8vw, 40px);
   }
 
   .experience-art {
@@ -1771,8 +1819,18 @@ td {
     display: none;
   }
 
+  .portal-content {
+    padding: 16px 12px 44px;
+  }
+
+  .portal-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
   .portal-heading h1 {
-    font-size: 32px;
+    font-size: clamp(24px, 6.5vw, 32px);
   }
 
   .course-row .course-progress, .course-row>small {
@@ -1782,10 +1840,15 @@ td {
   .table-controls {
     align-items: stretch;
     flex-direction: column;
+    gap: 10px;
   }
 
   .table-inputs {
     flex-direction: column;
+  }
+
+  .table-inputs > * {
+    width: 100%;
   }
 
   .dashboard-panel {

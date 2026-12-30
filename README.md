@@ -10,6 +10,12 @@ Next.js frontend for the Hope School of Ministry E-Learning and Academic Managem
 4. Start Next.js with `npm run dev` and open the local URL shown by Next.js.
 5. For camera sittings on another device, keep the HTTP servers running, start `npm run https`, and open `https://<LAN-IP>:3443`. Camera access needs that secure page.
 6. Use **Portal login** with an account created in the backend database. Login, current-user hydration, logout and account security/session screens call the backend API.
+
+### Test from another device on the LAN
+
+Run the frontend with `npm run dev:lan`, then open `http://<computer-LAN-IP>:3000` on the other device. Keep the backend listening on `0.0.0.0:4000`, set `NEXT_PUBLIC_API_URL` to `http://<computer-LAN-IP>:4000`, set `HOSOM_LAN_HOSTS` to that same IP, and restart the frontend after changing either value.
+
+For webcam or screen-sharing tests, run `npm run https` and open `https://<computer-LAN-IP>:3443` instead. The HTTPS gateway proxies both the frontend and `/api` through one origin. The testing device must accept the local development certificate before signing in.
 7. Run the frontend tests with `npm test`.
 
 ## Demo workspaces and integration status
