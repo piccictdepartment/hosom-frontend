@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -40,6 +40,7 @@ import {
   type RecordStatus,
 } from '@/lib/records-api';
 import { RecordDocumentAction } from './record-document-action';
+import { RecordRichTextEditor } from './record-rich-text-editor';
 
 const CATEGORY_OPTIONS: { value: RecordCategory; label: string }[] = [
   { value: 'BOARD_DECISIONS', label: 'Board-Decisions' },
@@ -107,8 +108,6 @@ export function AdministrationRecordsView() {
   const [tags, setTags] = useState<string[]>([]);
   const [documents, setDocuments] = useState<File[]>([]);
 
-  const editorRef = useRef<HTMLDivElement>(null);
-
   const loadRecords = useCallback(async () => {
     try {
       setLoading(true);
@@ -126,7 +125,8 @@ export function AdministrationRecordsView() {
   }, [categoryFilter, search]);
 
   useEffect(() => {
-    void loadRecords();
+    const timer = window.setTimeout(() => { void loadRecords(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadRecords]);
 
   function resetForm() {
@@ -140,9 +140,6 @@ export function AdministrationRecordsView() {
     setTags([]);
     setDocuments([]);
     setFormError(null);
-    if (editorRef.current) {
-      editorRef.current.innerHTML = '';
-    }
   }
 
   function openEditModal(record: RecordItem) {
@@ -157,11 +154,6 @@ export function AdministrationRecordsView() {
     setDocuments([]);
     setFormError(null);
     setIsModalOpen(true);
-    setTimeout(() => {
-      if (editorRef.current) {
-        editorRef.current.innerHTML = record.description;
-      }
-    }, 0);
   }
 
   async function handleDelete(record: RecordItem) {
@@ -230,13 +222,6 @@ export function AdministrationRecordsView() {
     setTags((prev) => prev.filter((t) => t !== tagToRemove));
   }
 
-  function applyFormat(command: string) {
-    document.execCommand(command, false);
-    if (editorRef.current) {
-      setDescriptionHtml(editorRef.current.innerHTML);
-    }
-  }
-
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     if (selected.length > 0) {
@@ -253,8 +238,8 @@ export function AdministrationRecordsView() {
     e.preventDefault();
     setFormError(null);
 
-    const html = editorRef.current?.innerHTML ?? descriptionHtml;
-    const plainText = editorRef.current?.innerText?.trim() ?? '';
+    const html = descriptionHtml;
+    const plainText = new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() ?? '';
 
     if (!title.trim()) {
       setFormError('Title is required.');
@@ -504,7 +489,7 @@ export function AdministrationRecordsView() {
                                   Description
                                 </div>
                                 <div
-                                  className="prose prose-sm max-w-none rounded-md border bg-background p-3 text-sm"
+                                  className="ql-editor record-quill-display max-w-none rounded-md border bg-background p-3 text-sm"
                                   dangerouslySetInnerHTML={{ __html: record.description }}
                                 />
                               </div>
@@ -602,7 +587,7 @@ export function AdministrationRecordsView() {
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border bg-background p-6 shadow-lg">
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-lg border bg-background p-6 shadow-lg">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-semibold">
@@ -695,62 +680,13 @@ export function AdministrationRecordsView() {
               </div>
 
               <div className="space-y-1.5">
-                <Label>Description (Rich Text)</Label>
-                <div className="rounded-md border">
-                  <div className="flex flex-wrap gap-1 border-b bg-muted/40 px-2 py-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs font-bold"
-                      onClick={() => applyFormat('bold')}
-                    >
-                      B
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs italic"
-                      onClick={() => applyFormat('italic')}
-                    >
-                      I
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs underline"
-                      onClick={() => applyFormat('underline')}
-                    >
-                      U
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => applyFormat('insertUnorderedList')}
-                    >
-                      • List
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => applyFormat('insertOrderedList')}
-                    >
-                      1. List
-                    </Button>
-                  </div>
-                  <div
-                    ref={editorRef}
-                    contentEditable
-                    onInput={(e) => setDescriptionHtml(e.currentTarget.innerHTML)}
-                    className="min-h-[120px] p-3 text-sm focus:outline-none"
-                  />
-                </div>
+                <Label>Description</Label>
+                <RecordRichTextEditor
+                  key={editingRecord?.id ?? 'new'}
+                  initialHtml={editingRecord?.description ?? ''}
+                  onChange={setDescriptionHtml}
+                  showCopyHtml={false}
+                />
               </div>
 
               <div className="space-y-1.5">

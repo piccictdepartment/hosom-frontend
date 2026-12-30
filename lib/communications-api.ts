@@ -69,6 +69,9 @@ export interface EventRecord {
   description: string;
   location: string;
   spoc: string;
+  spocUserId?: string | null;
+  spocUser?: RecipientRecord | null;
+  attachments?: { id: string; originalName: string; mimeType: string; sizeBytes: number; createdAt: string }[];
   startsAt: string;
   endsAt: string | null;
   category: EventCategory;
@@ -113,6 +116,8 @@ export interface EventRecord {
     recordedBy: RecipientRecord;
   }[];
   createdAt: string;
+  updatedAt: string;
+  editedAt: string | null;
 }
 
 export interface NotificationRecord {
@@ -172,6 +177,7 @@ export async function createAnnouncement(input: {
   category: AnnouncementCategory;
   audience: CommunicationAudience;
   recipientIds: string[];
+  recipientRoles?: BackendRole[];
   expiresAt?: string;
 }) {
   const { data } = await apiRequest<AnnouncementRecord>('/api/communications/announcements', {
@@ -189,6 +195,7 @@ export async function createRequisitionAnnouncement(
     category: AnnouncementCategory;
     audience: CommunicationAudience;
     recipientIds: string[];
+    recipientRoles?: BackendRole[];
     expiresAt?: string;
   },
 ) {
@@ -216,17 +223,13 @@ export async function createEvent(input: {
   description: string;
   location: string;
   spoc: string;
+  spocUserId?: string;
   startsAt: string;
   endsAt?: string;
   category: EventCategory;
   audience: CommunicationAudience;
   recipientIds: string[];
-  requiresDirectorApproval: boolean;
-  requiresPayment: boolean;
-  amount: number;
-  beneficiaryName?: string;
-  destinationProvider?: string;
-  destinationAccount?: string;
+  recipientRoles?: BackendRole[];
 }) {
   const { data } = await apiRequest<EventRecord>('/api/communications/events', {
     method: 'POST',
@@ -235,9 +238,52 @@ export async function createEvent(input: {
   return data;
 }
 
+export async function updateEvent(id: string, input: {
+  title: string;
+  description: string;
+  location: string;
+  spoc: string;
+  spocUserId: string;
+  startsAt: string;
+  endsAt: string | null;
+  category: EventCategory;
+  expectedUpdatedAt: string;
+  audience?: 'SPECIFIC_USERS';
+  recipientIds?: string[];
+  recipientRoles?: BackendRole[];
+}) {
+  const { data } = await apiRequest<EventRecord>(`/api/communications/events/${id}`, {
+    method: 'PATCH',
+    body: input,
+  });
+  return data;
+}
+
+export async function uploadEventAttachment(id: string, file: File) {
+  const token = typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+  const form = new FormData();
+  form.append('file', file);
+  const response = await uploadFetch(`${getApiBaseUrl()}/api/communications/events/${id}/attachments`, {
+    method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form,
+  });
+  if (!response.ok) throw new Error(`Unable to attach ${file.name}`);
+}
+
+export async function downloadEventAttachment(eventId: string, attachmentId: string, originalName: string) {
+  const token = typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+  const response = await fetch(`${getApiBaseUrl()}/api/communications/events/${eventId}/attachments/${attachmentId}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!response.ok) throw new Error(`Unable to download ${originalName}`);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = originalName;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function eventAction(
   id: string,
-  action: 'submit' | 'director-review' | 'finance-review' | 'status',
+  action: 'schedule' | 'status',
   body: Record<string, unknown> = {},
 ) {
   const { data } = await apiRequest<EventRecord>(`/api/communications/events/${id}/${action}`, {

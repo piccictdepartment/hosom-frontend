@@ -22,7 +22,7 @@ const attentionMetrics: DashboardMetric[] = [
   { key: 'batchesAwaitingApproval', label: 'Selections awaiting approval', detail: 'Submitted to Head of Programs', section: 'Admissions' },
   { key: 'approvedBatches', label: 'Approved selections', detail: 'Awaiting final admission processing', section: 'Admissions' },
   { key: 'pendingRequisitions', label: 'Requisitions in progress', detail: 'Awaiting Director or Finance', section: 'Requisition' },
-  { key: 'pendingEvents', label: 'Events awaiting action', detail: 'Awaiting approval or Finance review', section: 'Events' },
+  { key: 'pendingEvents', label: 'Events to schedule', detail: 'Existing unscheduled events', section: 'Events' },
   { key: 'unreadNotifications', label: 'Unread notifications', detail: 'New workflow and workspace updates', section: 'Notifications' },
 ];
 
