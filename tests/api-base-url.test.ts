@@ -29,4 +29,19 @@ describe('getApiBaseUrl', () => {
 
     Object.defineProperty(window, 'location', { configurable: true, value: original });
   });
+
+  it('uses the configured backend on a hosted HTTPS page', async () => {
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'https://api.example.org');
+    vi.resetModules();
+    const { getApiBaseUrl } = await import('@/lib/api');
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...original, protocol: 'https:', hostname: 'www.example.org', origin: 'https://www.example.org' },
+    });
+
+    expect(getApiBaseUrl()).toBe('https://api.example.org');
+
+    Object.defineProperty(window, 'location', { configurable: true, value: original });
+  });
 });

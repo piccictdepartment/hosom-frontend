@@ -21,8 +21,10 @@ function isLocalNetworkHost(host: string) {
 export function getApiBaseUrl() {
   if (typeof window === 'undefined') return CONFIGURED_API_URL;
 
-  // The local HTTPS gateway serves the app and proxies /api on the same origin.
-  if (window.location.protocol === 'https:') return window.location.origin;
+  // The local HTTPS gateway proxies /api; hosted HTTPS pages use their configured backend.
+  if (window.location.protocol === 'https:' && isLocalNetworkHost(window.location.hostname)) {
+    return window.location.origin;
+  }
 
   try {
     const configured = new URL(CONFIGURED_API_URL);
