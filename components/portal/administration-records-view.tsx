@@ -1,10 +1,9 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  FileText,
   FolderOpen,
   Paperclip,
   Pencil,
@@ -28,17 +27,20 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { getApiBaseUrl, type BackendRole } from '@/lib/api';
+import { type BackendRole } from '@/lib/api';
 import {
   createRecord,
   deleteRecord,
   listRecords,
+  keepRecordDocument,
   sendRecord,
   updateRecord,
   type RecordCategory,
   type RecordItem,
   type RecordStatus,
 } from '@/lib/records-api';
+import { RecordDocumentAction } from './record-document-action';
+import { RecordRichTextEditor } from './record-rich-text-editor';
 
 const CATEGORY_OPTIONS: { value: RecordCategory; label: string }[] = [
   { value: 'BOARD_DECISIONS', label: 'Board-Decisions' },
@@ -90,6 +92,7 @@ export function AdministrationRecordsView() {
   const [editingRecord, setEditingRecord] = useState<RecordItem | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [keepingId, setKeepingId] = useState<string | null>(null);
   const [sendTarget, setSendTarget] = useState<RecordItem | null>(null);
   const [sendNote, setSendNote] = useState('');
   const [sending, setSending] = useState(false);
@@ -104,8 +107,6 @@ export function AdministrationRecordsView() {
   const [tagInput, setTagInput] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [documents, setDocuments] = useState<File[]>([]);
-
-  const editorRef = useRef<HTMLDivElement>(null);
 
   const loadRecords = useCallback(async () => {
     try {
@@ -124,7 +125,8 @@ export function AdministrationRecordsView() {
   }, [categoryFilter, search]);
 
   useEffect(() => {
-    void loadRecords();
+    const timer = window.setTimeout(() => { void loadRecords(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadRecords]);
 
   function resetForm() {
@@ -138,9 +140,6 @@ export function AdministrationRecordsView() {
     setTags([]);
     setDocuments([]);
     setFormError(null);
-    if (editorRef.current) {
-      editorRef.current.innerHTML = '';
-    }
   }
 
   function openEditModal(record: RecordItem) {
@@ -155,15 +154,10 @@ export function AdministrationRecordsView() {
     setDocuments([]);
     setFormError(null);
     setIsModalOpen(true);
-    setTimeout(() => {
-      if (editorRef.current) {
-        editorRef.current.innerHTML = record.description;
-      }
-    }, 0);
   }
 
   async function handleDelete(record: RecordItem) {
-    if (!window.confirm(`Delete record "${record.title}"? This cannot be undone.`)) {
+    if (!window.confirm(`Delete record "${record.title}"? Kept documents will remain in Documents. Other attachments will be deleted. This cannot be undone.`)) {
       return;
     }
     try {
@@ -177,6 +171,19 @@ export function AdministrationRecordsView() {
       setError(err instanceof Error ? err.message : 'Failed to delete record');
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function handleKeep(recordId: string, documentId: string) {
+    try {
+      setKeepingId(documentId);
+      setError(null);
+      await keepRecordDocument(recordId, documentId);
+      await loadRecords();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to keep documents');
+    } finally {
+      setKeepingId(null);
     }
   }
 
@@ -215,13 +222,6 @@ export function AdministrationRecordsView() {
     setTags((prev) => prev.filter((t) => t !== tagToRemove));
   }
 
-  function applyFormat(command: string) {
-    document.execCommand(command, false);
-    if (editorRef.current) {
-      setDescriptionHtml(editorRef.current.innerHTML);
-    }
-  }
-
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     if (selected.length > 0) {
@@ -238,8 +238,8 @@ export function AdministrationRecordsView() {
     e.preventDefault();
     setFormError(null);
 
-    const html = editorRef.current?.innerHTML ?? descriptionHtml;
-    const plainText = editorRef.current?.innerText?.trim() ?? '';
+    const html = descriptionHtml;
+    const plainText = new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() ?? '';
 
     if (!title.trim()) {
       setFormError('Title is required.');
@@ -489,7 +489,7 @@ export function AdministrationRecordsView() {
                                   Description
                                 </div>
                                 <div
-                                  className="prose prose-sm max-w-none rounded-md border bg-background p-3 text-sm"
+                                  className="ql-editor record-quill-display max-w-none rounded-md border bg-background p-3 text-sm"
                                   dangerouslySetInnerHTML={{ __html: record.description }}
                                 />
                               </div>
@@ -523,16 +523,12 @@ export function AdministrationRecordsView() {
                                   ) : (
                                     <div className="flex flex-col gap-1">
                                       {record.documents.map((doc) => (
-                                        <a
-                                          key={doc.id}
-                                          href={`${getApiBaseUrl()}${doc.fileUrl}`}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
-                                        >
-                                          <FileText className="h-3.5 w-3.5 shrink-0" />
-                                          <span>{doc.originalName}</span>
-                                        </a>
+                                        <div key={doc.id} className="flex items-center gap-2">
+                                          <RecordDocumentAction document={doc} onError={setError} />
+                                          <Button type="button" variant="outline" size="sm" disabled={keepingId === doc.id || doc.savedByMe} onClick={() => void handleKeep(record.id, doc.id)}>
+                                            {keepingId === doc.id ? 'Keeping…' : doc.savedByMe ? 'Kept in my Documents' : 'Keep in my Documents'}
+                                          </Button>
+                                        </div>
                                       ))}
                                     </div>
                                   )}
@@ -591,7 +587,7 @@ export function AdministrationRecordsView() {
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border bg-background p-6 shadow-lg">
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-lg border bg-background p-6 shadow-lg">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-semibold">
@@ -684,62 +680,13 @@ export function AdministrationRecordsView() {
               </div>
 
               <div className="space-y-1.5">
-                <Label>Description (Rich Text)</Label>
-                <div className="rounded-md border">
-                  <div className="flex flex-wrap gap-1 border-b bg-muted/40 px-2 py-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs font-bold"
-                      onClick={() => applyFormat('bold')}
-                    >
-                      B
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs italic"
-                      onClick={() => applyFormat('italic')}
-                    >
-                      I
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs underline"
-                      onClick={() => applyFormat('underline')}
-                    >
-                      U
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => applyFormat('insertUnorderedList')}
-                    >
-                      • List
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => applyFormat('insertOrderedList')}
-                    >
-                      1. List
-                    </Button>
-                  </div>
-                  <div
-                    ref={editorRef}
-                    contentEditable
-                    onInput={(e) => setDescriptionHtml(e.currentTarget.innerHTML)}
-                    className="min-h-[120px] p-3 text-sm focus:outline-none"
-                  />
-                </div>
+                <Label>Description</Label>
+                <RecordRichTextEditor
+                  key={editingRecord?.id ?? 'new'}
+                  initialHtml={editingRecord?.description ?? ''}
+                  onChange={setDescriptionHtml}
+                  showCopyHtml={false}
+                />
               </div>
 
               <div className="space-y-1.5">

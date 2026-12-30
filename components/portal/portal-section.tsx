@@ -58,6 +58,7 @@ import { SecretariatOperationsWorkspace } from '@/components/portal/secretariat-
 import { RequisitionWorkspace } from '@/components/portal/requisition-workspace';
 import { ArchiveWorkspace } from '@/components/portal/archive-workspace';
 import { SecretariatReports } from '@/components/portal/secretariat-reports';
+import { AdministrationReports } from '@/components/portal/administration-reports';
 import { CommunicationsWorkspace } from '@/components/portal/communications-workspace';
 import { NotificationsWorkspace } from '@/components/portal/notifications-workspace';
 import { SecretariatDashboard } from '@/components/portal/secretariat-dashboard';
@@ -100,7 +101,7 @@ import { SystemAdminOverview } from '@/components/system-admin/admin-overview';
 import { StaffManagementLive } from '@/components/system-admin/admin-people';
 import { AuditTrailLive, SecuritySessionsLive } from '@/components/system-admin/admin-security';
 import { BackupsLive, IntegrationsLive, SystemSettingsLive } from '@/components/system-admin/admin-platform';
-import { MailerLive } from '@/components/system-admin/admin-mailer';
+import { ExternalMailer } from '@/components/portal/external-mailer';
 import { SystemReportsLive } from '@/components/system-admin/admin-reports';
 import { AcademicYearsWorkspace } from '@/components/academic-years/academic-years-workspace';
 import { StudentAcademicYears } from '@/components/academic-years/student-academic-years';
@@ -327,6 +328,10 @@ export function PortalSection({
     return <NotificationsWorkspace role={role} />;
   }
 
+  if (section === 'Mailer' && ['lecturer', 'secretariat', 'finance', 'administration', 'head-of-programs', 'head-of-hosom', 'director', 'media', 'system-admin'].includes(role)) {
+    return <DemoSwitch demo={role === 'lecturer' || role === 'secretariat' ? <AccountContent role={role} section={section} /> : <ManagementContent role={role} section={section} />} live={<ExternalMailer />} />;
+  }
+
   if (section === 'Fees Collection' || section === 'Fee Accounts') {
     return <FeeAccountsWorkspace />;
   }
@@ -349,10 +354,6 @@ export function PortalSection({
     return (
       <DemoSwitch demo={<ManagementContent role={role} section={section} />} live={<StaffManagementLive role={role} />} />
     );
-  }
-
-  if ((role === 'system-admin' || role === 'administration') && section === 'Mailer') {
-    return <DemoSwitch demo={<ManagementContent role={role} section={section} />} live={<MailerLive />} />;
   }
 
   if (role === 'system-admin') {
@@ -463,6 +464,10 @@ export function PortalSection({
 
   if (role === 'secretariat' && section === 'Reports') {
     return <SecretariatReports />;
+  }
+
+  if (role === 'administration' && section === 'Reports') {
+    return <AdministrationReports />;
   }
 
   if (

@@ -20,7 +20,7 @@ import {
   type StaffProfileInput,
   type StaffStatus,
 } from '@/lib/system-admin-api';
-import { LabelledBars, useConfirm } from './admin-shared';
+import { useConfirm } from './admin-shared';
 
 const STAFF_STATUS_LABELS: Record<StaffStatus | 'NO_PROFILE', string> = {
   ACTIVE: 'Active',
@@ -99,9 +99,11 @@ export function StaffManagementLive({ role }: { role: RoleSlug }) {
 
   const profile = editing?.staffProfile;
   const summary = data?.summary;
+  const hasFilters = Boolean(search || department || status || roleFilter);
+  const clearFilters = () => { setSearch(''); setDepartment(''); setStatus(''); setRoleFilter(''); };
 
   return (
-    <div className="lp-page sa-page">
+    <div className="lp-page sa-page sa-staff-page">
       <h1>Staff Management</h1>
       <LecturerHero
         eyebrow="STAFF DIRECTORY · LIVE"
@@ -130,26 +132,24 @@ export function StaffManagementLive({ role }: { role: RoleSlug }) {
         }}
       />
 
-      <div className="sa-grid">
-        <section className="lp-panel">
+      <div className="sa-staff-layout">
+        <section className="lp-panel sa-staff-directory">
           <div className="lp-panel-heading">
-            <h2>Directory</h2>
-            <span>
-              {rows.length} of {data?.staff.length ?? 0}
-            </span>
+            <div><h2>Staff directory</h2><p>Find a person and manage their staff profile.</p></div>
+            <span className="sa-staff-count">{rows.length} of {data?.staff.length ?? 0} staff</span>
           </div>
-          <div className="sa-toolbar">
+          <div className="sa-staff-filters">
             <label>
               Search
-              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, staff number…" />
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, staff number or designation" />
             </label>
             <label>
               Department
               <select value={department} onChange={(event) => setDepartment(event.target.value)}>
                 <option value="">All departments</option>
-                {data?.departments.map((row) => (
-                  <option key={row.name} value={row.name}>
-                    {row.name}
+                {departmentOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
                   </option>
                 ))}
               </select>
@@ -176,25 +176,37 @@ export function StaffManagementLive({ role }: { role: RoleSlug }) {
                 ))}
               </select>
             </label>
+            <button type="button" className="sa-staff-clear" disabled={!hasFilters} onClick={clearFilters}>Clear filters</button>
+          </div>
+          <div className="sa-staff-quick" aria-label="Quick status filters">
+            {([
+              ['', 'All staff', summary?.total],
+              ['ACTIVE', 'Active', summary?.ACTIVE],
+              ['ON_LEAVE', 'On leave', summary?.ON_LEAVE],
+              ['NO_PROFILE', 'No profile', summary?.NO_PROFILE],
+            ] as const).map(([value, label, count]) => (
+              <button key={value} type="button" className={status === value ? 'active' : ''} aria-pressed={status === value} onClick={() => setStatus(value)}>
+                {label}<span>{count ?? '…'}</span>
+              </button>
+            ))}
           </div>
           {staff.loading && !data ? (
             <LoadingState />
           ) : rows.length ? (
-            <LecturerTable headings={['Staff member', 'Role', 'Staff no.', 'Department', 'Status', 'Actions']}>
+            <div className="sa-staff-table"><LecturerTable headings={['Staff member', 'Role', 'Staff number', 'Department & designation', 'Status', 'Actions']}>
               {rows.map((member) => {
                 const row = member.staffProfile;
                 return (
                   <tr key={member.id}>
-                    <td>
-                      <strong>{fullName(member)}</strong>
-                      <small>{member.email}</small>
+                    <td data-label="Staff member">
+                      <div className="sa-staff-person"><span className="sa-staff-avatar" aria-hidden="true">{fullName(member).split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span><div><strong>{fullName(member)}</strong><small>{member.email}</small></div></div>
                     </td>
-                    <td>
+                    <td data-label="Role">
                       {ROLE_LABELS[member.role]}
                       {!member.isActive && <small>account inactive</small>}
                     </td>
-                    <td className="sa-mono">{row?.staffNumber ?? '—'}</td>
-                    <td>
+                    <td data-label="Staff number" className="sa-mono">{row?.staffNumber ?? '—'}</td>
+                    <td data-label="Department">
                       {row ? (
                         <>
                           {row.department}
@@ -206,8 +218,8 @@ export function StaffManagementLive({ role }: { role: RoleSlug }) {
                         '—'
                       )}
                     </td>
-                    <td>{row ? <StatusPill status={row.status} label={STAFF_STATUS_LABELS[row.status]} /> : <StatusPill status="NONE" label="No profile" />}</td>
-                    <td>
+                    <td data-label="Status">{row ? <StatusPill status={row.status} label={STAFF_STATUS_LABELS[row.status]} /> : <StatusPill status="NONE" label="No profile" />}</td>
+                    <td data-label="Actions">
                       <div className="ll-row-actions">
                         <button type="button" className="lp-link" onClick={() => { action.setError(''); setEditing(member); }}>
                           {row ? 'Edit' : 'Create profile'}
@@ -241,21 +253,23 @@ export function StaffManagementLive({ role }: { role: RoleSlug }) {
                   </tr>
                 );
               })}
-            </LecturerTable>
+            </LecturerTable></div>
           ) : (
-            <EmptyState title="No staff match these filters">Clear a filter or search for another name.</EmptyState>
+            <div className="sa-staff-empty"><EmptyState title={hasFilters ? 'No staff match these filters' : 'No staff accounts yet'}>{hasFilters ? 'Try a different name or clear the filters.' : 'Create a staff account from the Users page.'}</EmptyState>{hasFilters && <button type="button" className="lp-outline" onClick={clearFilters}>Clear filters</button>}</div>
           )}
         </section>
 
-        <section className="lp-panel">
+        <section className="lp-panel sa-staff-departments">
           <div className="lp-panel-heading">
-            <h2>Departments</h2>
-            <span>{data?.departments.length ?? 0}</span>
+            <div><h2>Departments</h2><p>Select a department to filter the directory.</p></div>
+            <span>{data?.departments.length ?? 0} departments</span>
           </div>
-          <LabelledBars
-            rows={(data?.departments ?? []).map((row) => ({ label: row.name, value: row.count }))}
-            empty="No staff profiles yet. Create one from the directory to group staff by department."
-          />
+          {(data?.departments.length ?? 0) > 0 ? <div className="sa-staff-department-grid">
+            {data?.departments.map((row) => <button key={row.name} type="button" className={`sa-staff-department${department === row.name ? ' active' : ''}`} aria-pressed={department === row.name} onClick={() => setDepartment((current) => current === row.name ? '' : row.name)}>
+              <span><strong>{row.name}</strong><b>{row.count}</b></span>
+              <span className="sa-staff-department-track"><i style={{ width: `${Math.max(4, Math.round(row.count / Math.max(1, summary?.total ?? 1) * 100))}%` }} /></span>
+            </button>)}
+          </div> : <p className="sa-staff-department-empty">No staff profiles yet. Create one from the directory to group staff by department.</p>}
         </section>
       </div>
 
@@ -265,7 +279,7 @@ export function StaffManagementLive({ role }: { role: RoleSlug }) {
       </LecturerNote>
 
       {editing && (
-        <LecturerDialog label={profile ? 'Edit staff profile' : 'Create staff profile'} onClose={() => setEditing(null)}>
+        <LecturerDialog label={profile ? 'Edit staff profile' : 'Create staff profile'} onClose={() => setEditing(null)} wide>
           <h2>{fullName(editing)}</h2>
           <p className="lp-muted">
             {editing.email} · {ROLE_LABELS[editing.role]}

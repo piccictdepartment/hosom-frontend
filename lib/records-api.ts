@@ -38,8 +38,11 @@ export interface RecordApprovalLogItem {
 }
 
 export interface RecordDocumentItem {
+  kept: boolean;
+  savedByMe?: boolean;
   id: string;
-  recordId: string;
+  recordId: string | null;
+  sourceTitle: string | null;
   originalName: string;
   fileName: string;
   storageKey: string;
@@ -47,6 +50,47 @@ export interface RecordDocumentItem {
   mimeType: string;
   sizeBytes: number;
   createdAt: string;
+}
+
+export type KeptDocument = RecordDocumentItem & { keptAt: string; record: Pick<RecordItem, 'id' | 'title' | 'category' | 'otherCategory' | 'status'> | null };
+
+export interface RecordDocumentVersion {
+  id: string;
+  fileUrl: string;
+  sizeBytes: number;
+  editedById: string | null;
+  createdAt: string;
+}
+
+export async function listRecordDocumentVersions(documentId: string): Promise<RecordDocumentVersion[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/documents/${documentId}/versions`, { headers: getAuthHeaders(), cache: 'no-store' });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json?.error?.message || 'Failed to load document versions');
+  return json.data;
+}
+
+export async function listKeptDocuments(): Promise<KeptDocument[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/kept-documents`, { headers: getAuthHeaders(), cache: 'no-store' });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json?.error?.message || 'Failed to load kept documents');
+  return json.data;
+}
+
+export async function keepRecordDocument(recordId: string, documentId: string): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}/api/records/${recordId}/documents/${documentId}/keep`, { method: 'POST', headers: getAuthHeaders() });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json?.error?.message || 'Failed to keep documents');
+}
+
+export async function downloadRecordDocument(doc: RecordDocumentItem): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}${doc.fileUrl}?download=1`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('Failed to download document');
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = doc.originalName;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export interface RecordCreator {

@@ -24,8 +24,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { getApiBaseUrl } from '@/lib/api';
 import {
+  downloadRecordDocument,
   listRecords,
   reviewRecordAsDirector,
   reviewRecordAsHeadOfHosom,
@@ -402,16 +402,15 @@ export function AdministrationApprovalsSection({
                                   ) : (
                                     <div className="flex flex-col gap-1">
                                       {record.documents.map((doc) => (
-                                        <a
+                                        <button
                                           key={doc.id}
-                                          href={`${getApiBaseUrl()}${doc.fileUrl}`}
-                                          target="_blank"
-                                          rel="noreferrer"
+                                          type="button"
+                                          onClick={() => { void downloadRecordDocument(doc).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed to download document')); }}
                                           className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
                                         >
                                           <FileText className="h-3.5 w-3.5 shrink-0" />
                                           <span>{doc.originalName}</span>
-                                        </a>
+                                        </button>
                                       ))}
                                     </div>
                                   )}
